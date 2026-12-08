@@ -32,7 +32,7 @@ public class SettingsActivity : Activity
         form.SetPadding(48, 48, 48, 48);
 
         _url = Field(form, "Home Assistant URL", _settings.BaseUrl,
-            InputTypes.ClassText | InputTypes.TextVariationUri, "http://192.168.1.10:8123");
+            InputTypes.ClassText | InputTypes.TextVariationUri, "http://<your-HA-IP>:8123");
         _token = Field(form, "Long-lived access token", _settings.Token,
             InputTypes.ClassText | InputTypes.TextVariationPassword, "HA profile → Security → Long-lived access tokens");
 

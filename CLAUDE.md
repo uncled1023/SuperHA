@@ -7,15 +7,16 @@ Home Assistant dashboards on a Supernote Nomad e-ink tablet, all in C# / .NET 10
 - `src/SuperHA.Render`: Lovelace parsing (`Layout/`), cards (`Cards/`), `DashboardRenderer`, `Theme` (embedded Figtree font). Must stay platform-neutral.
 - `src/SuperHA.Server`: ASP.NET Core minimal API plus `wwwroot/index.html`, served through HA ingress, so every URL must be relative.
 - `src/SuperHA`: Android app (`BoardView` hosts an `SKCanvasView`; `DashboardController` drives it).
-- `addon/superha`: add-on files. `app/` is build output from `deploy-addon.ps1` and is not committed.
+- `addon/superha` + `repository.yaml`: HA add-on repository. The Dockerfile clones and builds the git tag `v<config.yaml version>` from GitHub, because the add-on build context is only that folder.
 - `samples/demo`: demo states and dashboards, used by tests and by the server's demo mode.
 
 ## Commands
 - `./build.ps1`: all tests, then the APK in `artifacts/`. `-Install` adb-installs it, `-SkipTests` skips the tests. It finds JDK 17 itself, so an older Java first on PATH doesn't matter.
-- `./deploy-addon.ps1 [-Target \\homeassistant.local\addons]`: builds the add-on and optionally copies it to HA.
-- Local preview: `dotnet run --project src/SuperHA.Server --launch-profile demo` (http://localhost:5099), or the `superha-preview-demo` entry in `.claude/launch.json`.
+- Add-on release: bump `version` in `addon/superha/config.yaml`, add to its `CHANGELOG.md`, commit, `git tag v<version>`, push with tags. The tag must exist before HA can build it.
+- Local preview: `dotnet run --project src/SuperHA.Server --launch-profile demo` (http://localhost:5099), or the `superha-preview-demo` entry in `.claude/launch.json`. Set `HA_URL` and `HA_TOKEN` to use a real HA instead of the demo data.
 - After touching cards or layouts, run `dotnet test tests/SuperHA.Render.Tests` and look at the PNGs in `tests/SuperHA.Render.Tests/bin/Debug/net10.0/previews/`.
 - No CI: builds are local only, by the owner's choice. Don't add a GitHub Actions workflow.
+- The repo is public: never commit tokens, HA addresses, or details of the developer's machine or network.
 
 ## Constraints
 - The Android app is fully trimmed: typed JSON goes through `HaJsonContext`, and raw Lovelace config stays as `JsonElement`. No reflection-based `JsonSerializer` calls in Core or Render.

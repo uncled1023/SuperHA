@@ -1,0 +1,4 @@
+# Lets this GitHub repository be added to Home Assistant as an add-on repository.
+name: SuperHA
+url: https://github.com/uncled1023/SuperHA
+maintainer: uncled1023

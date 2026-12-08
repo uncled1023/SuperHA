@@ -37,7 +37,7 @@ Views can be **sections**, **masonry**, **panel** or **sidebar**. The column cou
 | `src/SuperHA.Render` | The renderer: Lovelace parsing, view layouts, e-ink cards, embedded Figtree font. SkiaSharp. |
 | `src/SuperHA.Server` | ASP.NET Core app inside the add-on: the preview page, PNG rendering and live updates. |
 | `src/SuperHA` | The `net10.0-android` tablet app: full-screen board, screensaver, settings. |
-| `addon/superha` | Home Assistant add-on definition (`config.yaml`, `Dockerfile`, docs). |
+| `addon/superha`, `repository.yaml` | Home Assistant add-on repository: the add-on definition, its Dockerfile (builds from the tagged release), docs and changelog. |
 | `samples/demo` | Demo states and dashboards, used by tests and by the server when no HA is configured. |
 | `tests/` | xUnit tests: a fake HA WebSocket server for the client, and render tests that write preview PNGs. |
 | `docs/` | [Architecture](docs/architecture.md), [screensaver](docs/screensaver.md). |
@@ -49,28 +49,35 @@ You need the **.NET SDK 10.0.300+** (pinned in `global.json`). For the tablet ap
 | Command | What it does |
 |---|---|
 | `./build.ps1` | Runs all tests, then builds the tablet APK into `artifacts/`. Add `-Install` to install it on the connected tablet with adb. Also takes `-SkipTests`, `-Configuration Debug`, `-JavaHome` and `-AndroidSdk`. |
-| `./deploy-addon.ps1` | Builds the add-on into `addon/superha` (about 24 MB). Add `-Target \\homeassistant.local\addons` to copy it to HA as well. |
 | `dotnet run --project src/SuperHA.Server --launch-profile demo` | Runs the preview locally at http://localhost:5099 with the demo dashboards. Set `HA_URL` and `HA_TOKEN` to point it at a real HA instead. |
 
-## Installing the add-on (HA OS)
+## Installing the add-on (HA OS / Supervised)
 
-1. In HA, install and start the **Samba share** add-on, so the `addons` share is reachable from your PC.
-2. On the PC, run:
-   ```powershell
-   ./deploy-addon.ps1 -Target \\homeassistant.local\addons
-   ```
-3. In HA, go to **Settings → Add-ons → Add-on store**, open **⋮** and choose **Check for updates**. **SuperHA** appears under **Local add-ons**. Install and start it, and switch on **Show in sidebar**.
+[![Add this repository to your Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Funcled1023%2FSuperHA)
+
+1. Click the button above. Or in HA, go to **Settings → Add-ons → Add-on store**, open **⋮ → Repositories** and add `https://github.com/uncled1023/SuperHA`.
+2. Find **SuperHA** in the store and install it. HA builds it on your machine from the matching tagged release. That takes a minute or two on x86, and longer on a Raspberry Pi.
+3. Start it and switch on **Show in sidebar**.
 4. Open **SuperHA** in the sidebar and pick a dashboard, the device and the orientation. Leave it open while you edit the dashboard: it redraws on every save and every state change. Clicking a light or switch toggles it.
 
-To update later, run the script again, then press **Rebuild** on the add-on's page.
+New versions show up as a normal add-on update in HA.
 
 ## Installing the tablet app
 
 1. On the Supernote, go to **Settings → Security & Privacy → Sideloading** and switch it on. Connect the tablet over USB and allow USB debugging.
 2. Run `./build.ps1 -Install`.
-3. Open **SuperHA** and **long-press** anywhere to open Settings. Enter your HA URL (an IP address is safest, e.g. `http://192.168.1.10:8123`) and a **long-lived access token** (HA profile → Security). Tap **Connect & list dashboards**, pick the dashboard and the view, then **Save**.
+3. Open **SuperHA** and **long-press** anywhere to open Settings. Enter your HA URL (an IP address is safest, e.g. `http://<your-HA-IP>:8123`) and a **long-lived access token** (HA profile → Security). Tap **Connect & list dashboards**, pick the dashboard and the view, then **Save**.
 
 To show it when the tablet is idle, see [docs/screensaver.md](docs/screensaver.md). To remove it: `adb uninstall io.github.uncled1023.superha`.
+
+## Releasing a new add-on version
+
+HA builds the add-on from the git tag `v<version>`, so a release is:
+
+1. Bump `version` in `addon/superha/config.yaml` and add an entry to `addon/superha/CHANGELOG.md`.
+2. Commit, then tag and push: `git tag v0.3.0 && git push && git push --tags`.
+
+To try unreleased add-on changes, run the preview locally against your HA instead: set `HA_URL` and `HA_TOKEN` and use `dotnet run --project src/SuperHA.Server`.
 
 ## Security notes
 

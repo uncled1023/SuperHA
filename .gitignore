@@ -23,8 +23,6 @@ secrets.json
 Thumbs.db
 .DS_Store
 
-# Add-on build output (made by deploy-addon.ps1)
-addon/superha/app/
 
 # Test output
 TestResults/
