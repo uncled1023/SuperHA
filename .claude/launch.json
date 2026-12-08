@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "superha-preview-demo",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "src/SuperHA.Server", "--launch-profile", "demo"],
+      "port": 5099
+    }
+  ]
+}

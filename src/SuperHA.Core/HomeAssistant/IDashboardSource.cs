@@ -1,0 +1,43 @@
+using System.Text.Json;
+
+namespace SuperHA.Core.HomeAssistant;
+
+/// <summary>
+/// Where dashboards and states come from: a live Home Assistant (<see cref="HaConnection"/>)
+/// or canned demo files (<see cref="DemoSource"/>). The renderer only ever sees this.
+/// </summary>
+public interface IDashboardSource : IAsyncDisposable
+{
+    StateStore States { get; }
+
+    ConnectionStatus Status { get; }
+
+    /// <summary>A dashboard's Lovelace config changed. The argument is its url_path (null for the default one).</summary>
+    event Action<string?>? DashboardChanged;
+
+    /// <summary>Connection state changed (connected, lost, error).</summary>
+    event Action? StatusChanged;
+
+    Task StartAsync(CancellationToken ct = default);
+
+    Task<IReadOnlyList<DashboardInfo>> GetDashboardsAsync(CancellationToken ct = default);
+
+    /// <summary>The raw Lovelace config (<c>{"views": [...]}</c>) of a dashboard; null url_path is the default dashboard.</summary>
+    Task<JsonElement> GetDashboardConfigAsync(string? urlPath, CancellationToken ct = default);
+
+    Task CallServiceAsync(string domain, string service, string entityId, CancellationToken ct = default);
+}
+
+/// <param name="UrlPath">null for the default dashboard.</param>
+public sealed record DashboardInfo(string? UrlPath, string Title);
+
+public sealed record ConnectionStatus(bool Connected, string Message)
+{
+    public static readonly ConnectionStatus Starting = new(false, "Connecting…");
+}
+
+/// <summary>The dashboard is in auto-generated mode, so it has no config to read.</summary>
+public sealed class DashboardNotFoundException(string? urlPath)
+    : Exception(urlPath is null
+        ? "The default dashboard is auto-generated. Take control of it in HA, or pick another dashboard."
+        : $"Dashboard '{urlPath}' has no config.");

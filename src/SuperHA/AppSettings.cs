@@ -1,10 +1,9 @@
 using Android.Content;
-using SuperHA.Core.Dashboard;
 
 namespace SuperHA;
 
 /// <summary>
-/// Connection details and dashboard layout, kept in the app's private SharedPreferences
+/// Connection details and which dashboard to show, kept in the app's private SharedPreferences
 /// (invisible in the Supernote file manager, removed on uninstall).
 /// </summary>
 internal sealed class AppSettings
@@ -28,14 +27,21 @@ internal sealed class AppSettings
         set => Edit(e => e.PutString("token", value.Trim()));
     }
 
-    public DashboardConfig Dashboard
+    /// <summary>The dashboard's url_path in HA; empty for the default dashboard.</summary>
+    public string DashboardPath
     {
-        get => DashboardConfig.FromJson(_prefs.GetString("dashboard", null));
-        set => Edit(e => e.PutString("dashboard", value.ToJson()));
+        get => _prefs.GetString("dashboard", "") ?? "";
+        set => Edit(e => e.PutString("dashboard", value.Trim()));
     }
 
-    public bool IsConfigured =>
-        Uri.TryCreate(BaseUrl, UriKind.Absolute, out _) && Token.Length > 0 && Dashboard.Tiles.Count > 0;
+    /// <summary>Which view (tab) of the dashboard, from 0.</summary>
+    public int ViewIndex
+    {
+        get => _prefs.GetInt("view", 0);
+        set => Edit(e => e.PutInt("view", Math.Max(0, value)));
+    }
+
+    public bool IsConfigured => Uri.TryCreate(BaseUrl, UriKind.Absolute, out _) && Token.Length > 0;
 
     private void Edit(Action<ISharedPreferencesEditor> change)
     {

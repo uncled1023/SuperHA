@@ -1,0 +1,39 @@
+{
+  "title": "Classic",
+  "views": [
+    {
+      "title": "Overview",
+      "cards": [
+        {"type": "entities", "title": "Lights", "entities": [
+          "light.kitchen", "light.living_room", {"entity": "light.hallway", "name": "Hall"}, "light.porch",
+          {"type": "divider"},
+          {"type": "section", "label": "Other"},
+          "switch.coffee_machine", "lock.front_door",
+          {"type": "attribute", "entity": "climate.living_room", "attribute": "current_temperature", "name": "Thermostat reads", "suffix": "°C"}
+        ]},
+        {"type": "glance", "title": "Temperatures", "entities": ["sensor.living_room_temperature", "sensor.bedroom_temperature", "sensor.outdoor_temperature"]},
+        {"type": "thermostat", "entity": "climate.bedroom"},
+        {"type": "markdown", "title": "Note", "content": "## Bins\n**Recycling** goes out on *Thursday*.\n- Glass\n- Paper\nIt is {{ states('sensor.outdoor_temperature') }} °C outside."},
+        {"type": "horizontal-stack", "cards": [
+          {"type": "button", "entity": "light.kitchen"},
+          {"type": "button", "entity": "fan.bedroom", "show_state": true},
+          {"type": "button", "entity": "switch.coffee_machine"}
+        ]},
+        {"type": "conditional", "conditions": [{"condition": "state", "entity": "person.sam", "state_not": "home"}],
+         "card": {"type": "markdown", "content": "Sam is away."}},
+        {"type": "conditional", "conditions": [{"entity": "light.porch", "state": "on"}],
+         "card": {"type": "markdown", "content": "Porch light is on (should be hidden)."}},
+        {"type": "history-graph", "title": "Power", "entities": ["sensor.house_power", "sensor.solar_power"]},
+        {"type": "custom:mini-graph-card", "entity": "sensor.outdoor_temperature"},
+        {"type": "gauge", "entity": "sensor.living_room_humidity", "min": 0, "max": 100},
+        {"type": "grid", "columns": 2, "square": false, "cards": [
+          {"type": "tile", "entity": "person.alex"},
+          {"type": "tile", "entity": "person.sam"},
+          {"type": "tile", "entity": "media_player.living_room"},
+          {"type": "tile", "entity": "input_boolean.guest_mode"}
+        ]}
+      ]
+    },
+    {"title": "Auto", "strategy": {"type": "original-states"}}
+  ]
+}

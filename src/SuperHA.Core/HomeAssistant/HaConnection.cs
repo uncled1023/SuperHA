@@ -1,0 +1,170 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace SuperHA.Core.HomeAssistant;
+
+/// <summary>
+/// A live, self-healing link to Home Assistant: connects, loads all states, follows
+/// <c>state_changed</c> and <c>lovelace_updated</c>, and reconnects with backoff when the link drops.
+/// </summary>
+public sealed class HaConnection : IDashboardSource
+{
+    private readonly Uri _webSocketUri;
+    private readonly string _token;
+    private readonly ConcurrentDictionary<string, JsonElement> _configCache = new();
+    private readonly CancellationTokenSource _life = new();
+    private HaWebSocketClient? _client;
+    private TaskCompletionSource _connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public HaConnection(Uri webSocketUri, string token)
+    {
+        _webSocketUri = webSocketUri;
+        _token = token;
+    }
+
+    /// <summary>For the add-on: the Supervisor proxies Core's WebSocket API and hands us a token.</summary>
+    public static HaConnection ForSupervisor(string supervisorToken) =>
+        new(new Uri("ws://supervisor/core/websocket"), supervisorToken);
+
+    public StateStore States { get; } = new();
+
+    public ConnectionStatus Status { get; private set; } = ConnectionStatus.Starting;
+
+    public event Action<string?>? DashboardChanged;
+    public event Action? StatusChanged;
+
+    public Task StartAsync(CancellationToken ct = default)
+    {
+        _ = RunAsync();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Waits until connected (or throws once <paramref name="timeout"/> passes).</summary>
+    public Task WaitConnectedAsync(TimeSpan timeout, CancellationToken ct = default) =>
+        _connected.Task.WaitAsync(timeout, ct);
+
+    private async Task RunAsync()
+    {
+        var delay = TimeSpan.FromSeconds(2);
+        while (!_life.IsCancellationRequested)
+        {
+            var closed = new TaskCompletionSource<Exception?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                var client = await HaWebSocketClient.ConnectAsync(_webSocketUri, _token, _life.Token).ConfigureAwait(false);
+                client.Closed += ex => closed.TrySetResult(ex);
+                _client = client;
+
+                await client.SubscribeEventsAsync("state_changed", OnStateChanged, _life.Token).ConfigureAwait(false);
+                await client.SubscribeEventsAsync("lovelace_updated", OnLovelaceUpdated, _life.Token).ConfigureAwait(false);
+                var states = await client.CommandAsync("get_states", _life.Token).ConfigureAwait(false);
+                States.ReplaceAll(states.Deserialize(HaJsonContext.Default.ListEntityState) ?? []);
+                _configCache.Clear();
+
+                SetStatus(new ConnectionStatus(true, $"Connected to Home Assistant {client.HaVersion}"));
+                _connected.TrySetResult();
+                delay = TimeSpan.FromSeconds(2);
+
+                var error = await closed.Task.WaitAsync(_life.Token).ConfigureAwait(false);
+                SetStatus(new ConnectionStatus(false, $"Connection lost{(error is null ? "" : $": {error.Message}")}"));
+            }
+            catch (OperationCanceledException) when (_life.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (HaAuthException ex)
+            {
+                SetStatus(new ConnectionStatus(false, $"Home Assistant rejected the token: {ex.Message}"));
+                delay = TimeSpan.FromMinutes(1); // retrying a bad token quickly gets the IP banned
+            }
+            catch (Exception ex)
+            {
+                SetStatus(new ConnectionStatus(false, $"Can't reach Home Assistant: {ex.Message}"));
+            }
+            finally
+            {
+                if (_client is { } c) await c.DisposeAsync().ConfigureAwait(false);
+                _client = null;
+            }
+
+            if (_connected.Task.IsCompleted) _connected = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            try { await Task.Delay(delay, _life.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+            delay = TimeSpan.FromSeconds(Math.Min(60, delay.TotalSeconds * 2));
+        }
+    }
+
+    private void OnStateChanged(JsonElement ev)
+    {
+        if (!ev.TryGetProperty("data", out var data)) return;
+        if (data.TryGetProperty("new_state", out var newState) && EntityState.FromJson(newState) is { } state)
+            States.Set(state);
+        else if (data.TryGetProperty("entity_id", out var id) && id.GetString() is { } entityId)
+            States.Remove(entityId);
+    }
+
+    private void OnLovelaceUpdated(JsonElement ev)
+    {
+        string? urlPath = null;
+        if (ev.TryGetProperty("data", out var data) && data.TryGetProperty("url_path", out var p) && p.ValueKind == JsonValueKind.String)
+            urlPath = p.GetString();
+        _configCache.TryRemove(CacheKey(urlPath), out _);
+        DashboardChanged?.Invoke(urlPath);
+    }
+
+    public async Task<IReadOnlyList<DashboardInfo>> GetDashboardsAsync(CancellationToken ct = default)
+    {
+        var client = RequireClient();
+        var list = new List<DashboardInfo> { new(null, "Overview (default)") };
+        var result = await client.CommandAsync("lovelace/dashboards/list", ct).ConfigureAwait(false);
+        foreach (var d in result.EnumerateArray())
+        {
+            var mode = d.TryGetProperty("mode", out var m) ? m.GetString() : null;
+            if (mode is not ("storage" or "yaml")) continue;
+            var urlPath = d.GetProperty("url_path").GetString();
+            var title = d.TryGetProperty("title", out var t) ? t.GetString() : null;
+            list.Add(new DashboardInfo(urlPath, title ?? urlPath ?? "Dashboard"));
+        }
+        return list;
+    }
+
+    public async Task<JsonElement> GetDashboardConfigAsync(string? urlPath, CancellationToken ct = default)
+    {
+        if (_configCache.TryGetValue(CacheKey(urlPath), out var cached)) return cached;
+
+        var command = new JsonObject { ["type"] = "lovelace/config", ["force"] = false };
+        if (urlPath is not null) command["url_path"] = urlPath;
+        try
+        {
+            var config = await RequireClient().CommandAsync(command, ct).ConfigureAwait(false);
+            _configCache[CacheKey(urlPath)] = config;
+            return config;
+        }
+        catch (HaCommandException ex) when (ex.Code == "config_not_found")
+        {
+            throw new DashboardNotFoundException(urlPath);
+        }
+    }
+
+    public Task CallServiceAsync(string domain, string service, string entityId, CancellationToken ct = default) =>
+        RequireClient().CallServiceAsync(domain, service, entityId, ct);
+
+    private HaWebSocketClient RequireClient() =>
+        _client ?? throw new InvalidOperationException(Status.Message);
+
+    private static string CacheKey(string? urlPath) => urlPath ?? "\0default";
+
+    private void SetStatus(ConnectionStatus status)
+    {
+        Status = status;
+        StatusChanged?.Invoke();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _life.Cancel();
+        if (_client is { } c) await c.DisposeAsync().ConfigureAwait(false);
+        _life.Dispose();
+    }
+}

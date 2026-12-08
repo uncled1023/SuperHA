@@ -22,7 +22,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\SuperHA.Core\SuperHA.Core.csproj" />
+    <PackageReference Include="SkiaSharp.Views" Version="4.158.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The same renderer the HA add-on uses for its preview. -->
+    <ProjectReference Include="..\SuperHA.Render\SuperHA.Render.csproj" />
   </ItemGroup>
 
 </Project>

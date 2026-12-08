@@ -1,0 +1,59 @@
+# Architecture
+
+## Goals
+
+1. Show a Home Assistant dashboard on a Supernote e-ink tablet, in a form that suits e-ink.
+2. Design that dashboard in Home Assistant, not on the tablet.
+3. See, inside HA, exactly what the tablet will show.
+
+The answer to all three is **one renderer, run in two places**, driven by **HA's own dashboard config**.
+
+## Pieces
+
+```
+SuperHA.Core      HA WebSocket client, StateStore, HaConnection (reconnects), DemoSource, ChangeThrottle
+   ▲
+SuperHA.Render    Lovelace parsing → cards → layouts → SkiaSharp canvas      (net10.0, no platform code)
+   ▲                         ▲
+SuperHA (Android app)     SuperHA.Server (HA add-on: preview page, PNGs, live updates)
+```
+
+`SuperHA.Render` has no Android or ASP.NET code in it. Both hosts give it an `SKCanvas`, a pixel size, a scale and a state lookup, and get back the tap targets.
+
+## Why the output matches
+
+- **Same code.** Both hosts call `DashboardRenderer.Render`.
+- **Same font.** Figtree is embedded in the assembly and loaded from there, never from the OS. Weights are picked on its variable `wght` axis (400 / 550 / 700). Its default instance is 300, which is too thin for e-ink.
+- **Same units.** Cards are drawn in *layout units*: 1 unit = 2 px on the Supernote's 300 ppi panels. That's about the physical size of one CSS pixel on a phone, so HA's sizes carry over directly. The tablet works out the scale from its screen density (`xdpi / 150`), and the add-on uses the device profile (`Nomad` 1404 × 1872, `Manta` 1920 × 2560, both at scale 2).
+- **Same greys.** The preview can snap its output to the panel's 16 grey levels (`SnapToEinkGreys`).
+
+What can still differ is anti-aliasing between Skia's Linux and Android builds, at the sub-pixel level.
+
+## From config to screen
+
+1. `IDashboardSource.GetDashboardConfigAsync(url_path)` returns the raw Lovelace JSON. This is the `lovelace/config` WebSocket command, cached and dropped on `lovelace_updated`.
+2. `Dashboard.Parse` builds views, and each card goes through `CardFactory.Create`, keyed on its `type`. Unknown types become a `FallbackCard`, which digs out every entity id in the card's config and lists them.
+3. `ViewLayout` places cards the way HA does at that width:
+   - **masonry**: columns = floor(width / 300), at most `max_columns`. Each card goes into the shortest column.
+   - **sections**: columns = floor(width / 320). Sections are packed masonry-style. Inside a section, cards sit in a 12-column grid using `grid_options.columns` (or the old `layout_options.grid_columns × 3`), with per-card defaults (tile 6, button 3, others 12).
+   - **panel**: the first card fills the view.
+   - Content taller than the screen is clipped and marked "More below". Paging is on the roadmap.
+4. Each card has `Measure(width) → height` and `Draw(rect)`. Cards report tap targets (`HitRegion`, in device pixels, clipped to the screen) for toggleable entities. `tap_action` is respected (`toggle`, `none`).
+
+## E-ink rules the cards follow
+
+- Black, white and a few greys only (`Theme.Ink / Soft / Rule / Wash`). No shadows, gradients or animation.
+- **Colour becomes something else.** "On" means a solid black tile or a filled dot. Heating or cooling is written in words. Gauge severity is carried by the value.
+- Redraw only when something on screen changed. The tablet works out which entities the current view mentions and ignores changes to all others. Changes are batched by `ChangeThrottle`: at most one redraw per 5 s on the tablet and one per second for the preview. Plus one redraw a minute for the clock.
+
+## Data flow
+
+- **Add-on**: `HaConnection.ForSupervisor(SUPERVISOR_TOKEN)` → `ws://supervisor/core/websocket` (needs `homeassistant_api: true`). The page is served through HA ingress, so every URL is relative. `/events` is a Server-Sent Events stream that ticks on each throttled change, and the page then reloads `render.png`. `POST /api/tap` re-renders to find the tap target and calls `homeassistant.toggle`.
+- **Tablet**: `HaConnection` to `ws(s)://<HA>/api/websocket` with a long-lived token. It subscribes to `state_changed` and `lovelace_updated`, then loads `get_states`. It reconnects with backoff (2 s doubling to 60 s), or waits 1 min after a bad token so HA doesn't ban the IP.
+- **Development**: with no HA configured, the server uses `DemoSource` (`samples/demo`). `HA_URL` + `HA_TOKEN` point it at a real HA.
+
+## Adding a card
+
+1. Add a class in `src/SuperHA.Render/Cards/` deriving from `Card`. Read the config with the `Str/Num/Bool/Obj/Arr` helpers, which tolerate missing or odd fields.
+2. Register its `type` in `CardFactory.Create`.
+3. Add it to `samples/demo/dashboard-*.json`, run the render tests, and look at the PNGs in `tests/SuperHA.Render.Tests/bin/Debug/net10.0/previews/`. You can also run the server in demo mode.

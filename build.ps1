@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds SuperHA: runs the core tests, then publishes the APK to .\artifacts.
+    Builds the SuperHA tablet app: runs the tests, then publishes the APK to .\artifacts.
 
 .DESCRIPTION
     Finds a JDK 17+ and the Android SDK on its own, so the build doesn't depend on
@@ -61,8 +61,10 @@ Write-Host "JDK:         $jdk"
 Write-Host "Android SDK: $sdk"
 
 if (-not $SkipTests) {
-    dotnet test tests/SuperHA.Core.Tests -c $Configuration
-    if ($LASTEXITCODE) { throw 'Tests failed.' }
+    foreach ($tests in 'tests/SuperHA.Core.Tests', 'tests/SuperHA.Render.Tests') {
+        dotnet test $tests -c $Configuration
+        if ($LASTEXITCODE) { throw "Tests failed: $tests" }
+    }
 }
 
 dotnet publish src/SuperHA -c $Configuration -o artifacts "-p:JavaSdkDirectory=$jdk" "-p:AndroidSdkDirectory=$sdk"

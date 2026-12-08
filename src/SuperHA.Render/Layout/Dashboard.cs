@@ -1,0 +1,68 @@
+using System.Text.Json;
+using SuperHA.Render.Cards;
+
+namespace SuperHA.Render.Layout;
+
+/// <summary>A parsed Lovelace dashboard config: <c>{title, views: [...]}</c>.</summary>
+public sealed class Dashboard
+{
+    public string? Title { get; private init; }
+    public IReadOnlyList<View> Views { get; private init; } = [];
+
+    /// <summary>Set when the dashboard is strategy-generated (HA builds it on the fly; there's no config to draw).</summary>
+    public string? Strategy { get; private init; }
+
+    public static Dashboard Parse(JsonElement config) => new()
+    {
+        Title = config.Str("title"),
+        Strategy = config.Obj("strategy").Str("type"),
+        Views = config.Arr("views").Select(View.Parse).ToList(),
+    };
+}
+
+public enum ViewType { Masonry, Sections, Panel, Sidebar }
+
+public sealed class View
+{
+    public string? Title { get; private init; }
+    public string? Path { get; private init; }
+    public ViewType Type { get; private init; }
+    public int MaxColumns { get; private init; }
+    public IReadOnlyList<Card> Cards { get; private init; } = [];
+    public IReadOnlyList<Section> Sections { get; private init; } = [];
+    public string? Strategy { get; private init; }
+
+    public static View Parse(JsonElement v)
+    {
+        var type = v.Str("type") switch
+        {
+            "sections" => ViewType.Sections,
+            "panel" => ViewType.Panel,
+            "sidebar" => ViewType.Sidebar,
+            _ => ViewType.Masonry,
+        };
+        return new View
+        {
+            Title = v.Str("title"),
+            Path = v.Str("path"),
+            Type = type,
+            MaxColumns = (int)Math.Clamp(v.Num("max_columns") ?? 4, 1, 10),
+            Cards = CardFactory.CreateAll(v.Arr("cards")),
+            Sections = v.Arr("sections").Select(Section.Parse).ToList(),
+            Strategy = v.Obj("strategy").Str("type"),
+        };
+    }
+}
+
+/// <summary>A section in a sections view: its own 12-column grid of cards.</summary>
+public sealed class Section
+{
+    public int ColumnSpan { get; private init; } = 1;
+    public IReadOnlyList<Card> Cards { get; private init; } = [];
+
+    public static Section Parse(JsonElement s) => new()
+    {
+        ColumnSpan = (int)Math.Clamp(s.Num("column_span") ?? 1, 1, 4),
+        Cards = CardFactory.CreateAll(s.Arr("cards")),
+    };
+}

@@ -1,0 +1,4 @@
+# The add-on runs a .NET app, so it builds on Microsoft's ASP.NET runtime image (multi-arch).
+build_from:
+  aarch64: mcr.microsoft.com/dotnet/aspnet:10.0
+  amd64: mcr.microsoft.com/dotnet/aspnet:10.0

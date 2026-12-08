@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace SuperHA.Core.HomeAssistant;
 
-/// <summary>One entity's state as returned by <c>GET /api/states</c>.</summary>
+/// <summary>One entity's state, as in HA's <c>get_states</c> result and <c>state_changed</c> events.</summary>
 public sealed record EntityState
 {
     [JsonPropertyName("entity_id")]
@@ -36,4 +36,14 @@ public sealed record EntityState
 
     public string? GetString(string attribute) =>
         Attributes.TryGetValue(attribute, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    public double? GetNumber(string attribute) =>
+        Attributes.TryGetValue(attribute, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
+
+    public double? NumericState =>
+        double.TryParse(State, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d)
+            ? d : null;
+
+    public static EntityState? FromJson(JsonElement element) =>
+        element.ValueKind == JsonValueKind.Object ? element.Deserialize(HaJsonContext.Default.EntityState) : null;
 }

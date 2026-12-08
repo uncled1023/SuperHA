@@ -1,9 +1,12 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/SuperHA.Core/SuperHA.Core.csproj" />
+    <Project Path="src/SuperHA.Render/SuperHA.Render.csproj" />
+    <Project Path="src/SuperHA.Server/SuperHA.Server.csproj" />
     <Project Path="src/SuperHA/SuperHA.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SuperHA.Core.Tests/SuperHA.Core.Tests.csproj" />
+    <Project Path="tests/SuperHA.Render.Tests/SuperHA.Render.Tests.csproj" />
   </Folder>
 </Solution>
