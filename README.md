@@ -77,18 +77,57 @@ The toggle is a small script (`frontend/superha-eink.js`) that HA loads on dashb
 
 ## Installing the tablet app
 
-1. On the Supernote, go to **Settings → Security & Privacy → Sideloading** and switch it on. Connect the tablet over USB and allow USB debugging.
-2. Run `./build.ps1 -Install`.
-3. Open **SuperHA** and **long-press** anywhere to open Settings. Enter your HA URL (an IP address is safest, e.g. `http://<your-HA-IP>:8123`) and a **long-lived access token** (HA profile → Security). Tap **Connect & list dashboards**, pick the dashboard and the view, then **Save**.
+SuperHA is an Android app, not an InkHub plugin. You install it from a computer over the tablet's USB cable with a free tool called **adb**. It takes about five minutes the first time.
 
-To show it when the tablet is idle, see [docs/screensaver.md](docs/screensaver.md). To remove it: `adb uninstall io.github.uncled1023.superha`.
+**1. Get adb on the computer**
 
-## Releasing a new add-on version
+- **Windows**: download [SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) and unzip it, e.g. to `C:\platform-tools`. Open that folder, type `cmd` in the address bar and press Enter.
+- **macOS**: `brew install android-platform-tools` with [Homebrew](https://brew.sh), or use Google's download above.
+- **Linux**: `sudo apt install adb` (Debian/Ubuntu), `sudo dnf install android-tools` (Fedora) or `sudo pacman -S android-tools` (Arch).
+
+**2. Download the app**
+
+Get `SuperHA.apk` from the [latest release](../../releases/latest) and put it in the same folder as adb (or anywhere, if adb came from a package manager).
+
+**3. Let the tablet accept it**
+
+On the Supernote, go to **Settings → Security & Privacy → Sideloading** and switch it on. Plug the tablet into the computer and tap **Allow** if it asks about USB debugging.
+
+**4. Install**
+
+```bash
+adb devices
+```
+
+You should see your tablet's serial number followed by `device`. If it says `unauthorized`, tap Allow on the tablet. Then:
+
+```bash
+adb install -r SuperHA.apk
+```
+
+It answers **Success**. The same command installs updates later, and your settings are kept.
+
+**5. Connect it to Home Assistant**
+
+1. In HA, open your profile → **Security** → **Long-lived access tokens**, create one (e.g. "Supernote") and copy it.
+2. On the tablet, open **SuperHA** and **long-press** anywhere for Settings. Enter your HA URL, e.g. `http://<your-HA-IP>:8123`. An IP address is safest, because the tablet may not resolve `.local` names.
+3. Tokens are long, so rather than typing it on e-ink, tap the token field and send it from the computer while the tablet is still plugged in:
+   ```bash
+   adb shell input text "PASTE_TOKEN_HERE"
+   ```
+4. Tap **Connect & list dashboards**, pick the dashboard and the view, then **Save**.
+
+To show the board when the tablet is idle, see [docs/screensaver.md](docs/screensaver.md). To remove the app, uninstall it from the tablet's app list, or run `adb uninstall io.github.uncled1023.superha`.
+
+**Building it yourself** (Windows, with the .NET 10 SDK, Android workload, JDK 17 and Android SDK): `./build.ps1 -Install` builds the APK and installs it on a plugged-in tablet.
+
+## Releasing
 
 HA builds the add-on from the git tag `v<version>`, so a release is:
 
-1. Bump `version` in `addon/superha/config.yaml` and add an entry to `addon/superha/CHANGELOG.md`.
+1. Bump `version` in `addon/superha/config.yaml` (and `ApplicationDisplayVersion` / `ApplicationVersion` in `src/SuperHA/SuperHA.csproj`), and add an entry to `addon/superha/CHANGELOG.md`.
 2. Commit, then tag and push: `git tag v0.3.0 && git push && git push --tags`.
+3. Build the APK with `./build.ps1` and attach it to the GitHub release as `SuperHA.apk`: `gh release create v0.3.0 artifacts/io.github.uncled1023.superha-Signed.apk#SuperHA.apk --notes-file addon/superha/CHANGELOG.md`. Always build it on the same machine: updates must be signed with the same key as the installed app.
 
 To try unreleased add-on changes, run the preview locally against your HA instead: set `HA_URL` and `HA_TOKEN` and use `dotnet run --project src/SuperHA.Server`.
 

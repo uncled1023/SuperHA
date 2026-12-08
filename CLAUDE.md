@@ -13,7 +13,7 @@ Home Assistant dashboards on a Supernote Nomad e-ink tablet, all in C# / .NET 10
 
 ## Commands
 - `./build.ps1`: all tests, then the APK in `artifacts/`. `-Install` adb-installs it, `-SkipTests` skips the tests. It finds JDK 17 itself, so an older Java first on PATH doesn't matter.
-- Add-on release: bump `version` in `addon/superha/config.yaml`, add to its `CHANGELOG.md`, commit, `git tag v<version>`, push with tags. The tag must exist before HA can build it.
+- Release: bump `version` in `addon/superha/config.yaml` and the app version in `src/SuperHA/SuperHA.csproj`, add to `addon/superha/CHANGELOG.md`, commit, `git tag v<version>`, push with tags (HA builds the add-on from the tag). Then `./build.ps1` and attach the APK to the GitHub release as `SuperHA.apk`. Build the APK on the same machine each time, because updates must keep the same signing key (currently the .NET debug key).
 - Local preview: `dotnet run --project src/SuperHA.Server --launch-profile demo` (http://localhost:5099), or the `superha-preview-demo` entry in `.claude/launch.json`. Set `HA_URL` and `HA_TOKEN` to use a real HA instead of the demo data.
 - After touching cards or layouts, run `dotnet test tests/SuperHA.Render.Tests` and look at the PNGs in `tests/SuperHA.Render.Tests/bin/Debug/net10.0/previews/`.
 - No CI: builds are local only, by the owner's choice. Don't add a GitHub Actions workflow.
