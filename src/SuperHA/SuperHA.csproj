@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <!-- Supernote Chauvet firmware is Android 11; SuperBoard targets 29+ and runs fine. -->
+    <SupportedOSPlatformVersion>29</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <ApplicationId>io.github.uncled1023.superha</ApplicationId>
+    <ApplicationTitle>SuperHA</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <!-- The Supernote runs 64-bit ARM; skipping other ABIs keeps the APK small. -->
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <!-- Plain .apk (not .aab) for sideloading with adb. -->
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <TrimMode>full</TrimMode>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+    <!-- Lets the debug build also run on an x64 emulator. -->
+    <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SuperHA.Core\SuperHA.Core.csproj" />
+  </ItemGroup>
+
+</Project>

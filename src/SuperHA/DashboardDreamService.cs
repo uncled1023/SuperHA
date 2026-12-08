@@ -1,0 +1,53 @@
+using Android.Service.Dreams;
+
+namespace SuperHA;
+
+/// <summary>
+/// Shows the board as an Android screensaver ("Daydream") when the tablet goes idle.
+///
+/// Stock Android only starts a dream while charging or docked, and the Supernote firmware has no
+/// screensaver menu, so it has to be switched on over adb (see docs/screensaver.md). Whether
+/// Chauvet honours it is the first thing to verify on a real Nomad.
+/// </summary>
+[Service(
+    Name = "io.github.uncled1023.superha.DashboardDreamService",
+    Label = "@string/app_name",
+    Exported = true,
+    Permission = "android.permission.BIND_DREAM_SERVICE")]
+[IntentFilter(["android.service.dreams.DreamService"], Categories = ["android.intent.category.DEFAULT"])]
+public class DashboardDreamService : DreamService
+{
+    private DashboardController? _controller;
+
+    public override void OnAttachedToWindow()
+    {
+        base.OnAttachedToWindow();
+        Fullscreen = true;
+        Interactive = true; // taps toggle tiles; set false to have any touch dismiss the dream
+        ScreenBright = false;
+
+        var board = new BoardView(this);
+        board.LongPressed += (_, _) => Finish();
+        _controller = new DashboardController(this, board);
+        SetContentView(board);
+    }
+
+    public override void OnDreamingStarted()
+    {
+        base.OnDreamingStarted();
+        _controller?.Start();
+    }
+
+    public override void OnDreamingStopped()
+    {
+        _controller?.Stop();
+        base.OnDreamingStopped();
+    }
+
+    public override void OnDetachedFromWindow()
+    {
+        _controller?.Dispose();
+        _controller = null;
+        base.OnDetachedFromWindow();
+    }
+}

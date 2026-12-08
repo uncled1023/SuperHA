@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <!-- Cleartext is on because most HA installs are reached as http://<lan-ip>:8123. -->
+  <application
+      android:allowBackup="false"
+      android:icon="@mipmap/appicon"
+      android:roundIcon="@mipmap/appicon_round"
+      android:label="@string/app_name"
+      android:usesCleartextTraffic="true"
+      android:supportsRtl="true">
+  </application>
+</manifest>
