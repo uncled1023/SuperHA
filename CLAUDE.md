@@ -8,8 +8,9 @@ Home Assistant dashboard for the Supernote Nomad e-ink tablet. Sideloaded Androi
 - `tests/SuperHA.Core.Tests`: xUnit (v2).
 
 ## Commands
-- Tests: `dotnet test tests/SuperHA.Core.Tests`
-- APK: `dotnet publish src/SuperHA -c Release -o artifacts`. If an older Java is first on PATH, add `-p:JavaSdkDirectory=<path to JDK 17>`.
+- Build everything: `./build.ps1` (runs the tests, then publishes the APK to `artifacts/`; `-Install` adb-installs it, `-SkipTests` skips the tests). It finds JDK 17 itself, so an older Java first on PATH doesn't matter.
+- Tests only: `dotnet test tests/SuperHA.Core.Tests`
+- No CI: builds are local only, by the owner's choice. Don't add a GitHub Actions workflow.
 
 ## Constraints
 - The app is fully trimmed (`TrimMode=full`): all JSON goes through `HaJsonContext` (source-generated). Never use reflection-based `JsonSerializer` overloads.

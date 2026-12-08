@@ -33,26 +33,25 @@ You need:
 - the Android workload: `dotnet workload install android` (or `maui-android`)
 - **JDK 17** and the **Android SDK** (platform 36)
 
-```bash
-dotnet test tests/SuperHA.Core.Tests
+Then, from the repo root:
+
+```powershell
+./build.ps1
 ```
 
-```bash
-dotnet publish src/SuperHA -c Release -o artifacts
-```
+This runs the tests and builds `artifacts/io.github.uncled1023.superha-Signed.apk`. The script finds JDK 17 and the Android SDK by itself, so an older Java on `PATH` doesn't get in the way. Other options:
 
-The installable file is `artifacts/io.github.uncled1023.superha-Signed.apk`. If the build can't find your JDK or SDK (for example, when an older Java is first on `PATH`), point it at them:
+- `-Install` installs the APK on the connected tablet with adb afterwards.
+- `-SkipTests` skips the tests.
+- `-Configuration Debug` makes a debug build.
+- `-JavaHome` and `-AndroidSdk` override the auto-detection.
 
-```bash
-dotnet publish src/SuperHA -c Release -o artifacts -p:JavaSdkDirectory="<path to JDK 17>" -p:AndroidSdkDirectory="<path to Android SDK>"
-```
-
-Release builds are signed with the default .NET Android debug key for now, which is fine for your own tablet. CI (`.github/workflows/build.yml`) runs the tests and uploads the APK as a build artifact.
+Release builds are signed with the default .NET Android debug key for now, which is fine for your own tablet.
 
 ## Installing on the Supernote
 
 1. On the tablet, go to **Settings → Security & Privacy → Sideloading** and switch it on. Then connect the tablet over USB and allow USB debugging.
-2. Install the APK:
+2. Build and install in one go with `./build.ps1 -Install`, or install an APK you've already built:
    ```bash
    adb install -r artifacts/io.github.uncled1023.superha-Signed.apk
    ```
