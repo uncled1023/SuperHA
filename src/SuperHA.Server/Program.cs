@@ -23,13 +23,17 @@ builder.Services.AddSingleton<IDashboardSource>(_ =>
     return new DemoSource(demo);
 });
 builder.Services.AddSingleton<PreviewHub>();
+builder.Services.AddSingleton<DashboardToggle>();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase);
 
 var app = builder.Build();
 var source = app.Services.GetRequiredService<IDashboardSource>();
 var hub = app.Services.GetRequiredService<PreviewHub>();
+var toggle = app.Services.GetRequiredService<DashboardToggle>();
+// Each time the link to HA comes up, move an installed dashboard toggle to this add-on's version.
+source.StatusChanged += () => { if (source.Status.Connected) _ = toggle.SyncAsync(CancellationToken.None); };
 await source.StartAsync();
-app.Logger.LogInformation("SuperHA data source: {Source}", source.GetType().Name);
+app.Logger.LogInformation("SuperHA {Version}, data source: {Source}", DashboardToggle.Version ?? "dev", source.GetType().Name);
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
@@ -37,6 +41,24 @@ app.UseStaticFiles();
 // All URLs are relative: under HA ingress the page lives at /api/hassio_ingress/<token>/.
 
 app.MapGet("/api/status", () => new { source.Status.Connected, source.Status.Message, hub.Version, hub.DashboardVersion });
+
+// The e-ink toggle on HA's own dashboard pages (a dashboard resource that loads frontend/superha-eink.js).
+app.MapGet("/api/toggle", async (CancellationToken ct) => await ToggleStateAsync(ct));
+app.MapPost("/api/toggle/{action}", async (string action, CancellationToken ct) =>
+{
+    try
+    {
+        if (action == "enable") await toggle.EnableAsync(ct);
+        else if (action == "disable") await toggle.DisableAsync(ct);
+        else return Results.NotFound();
+        return Results.Json(await ToggleStateAsync(ct));
+    }
+    catch (Exception ex) when (ex is HaProtocolException or InvalidOperationException or NotSupportedException)
+    {
+        // e.g. dashboards in YAML mode, where resources can't be changed from the UI
+        return Results.BadRequest(ex.Message);
+    }
+});
 
 app.MapGet("/api/dashboards", async (CancellationToken ct) =>
 {
@@ -58,10 +80,11 @@ app.MapGet("/api/views", async (string? dashboard, CancellationToken ct) =>
     }
 });
 
-app.MapGet("/render.png", async (string? dashboard, int? view, string? device, string? orientation, bool? eink, CancellationToken ct) =>
+// view is a view path or index, as in HA's URLs (/lovelace/<view>).
+app.MapGet("/render.png", async (string? dashboard, string? view, string? device, string? orientation, bool? eink, CancellationToken ct) =>
 {
     var profile = Profile(device, orientation);
-    var png = await RenderAsync(profile, dashboard, view ?? 0, eink ?? true, ct);
+    var png = await RenderAsync(profile, dashboard, view, eink ?? true, ct);
     return Results.File(png.Png, "image/png");
 });
 
@@ -95,7 +118,20 @@ app.MapGet("/events", async (HttpContext http, CancellationToken ct) =>
 
 app.Run();
 
-async Task<(byte[] Png, RenderResult? Result)> RenderAsync(DeviceProfile profile, string? dashboard, int view, bool eink, CancellationToken ct)
+async Task<object> ToggleStateAsync(CancellationToken ct)
+{
+    try
+    {
+        var s = await toggle.GetStateAsync(ct);
+        return new { s.Available, s.Installed, s.UpToDate, s.Url, s.Message };
+    }
+    catch (Exception ex) when (ex is HaProtocolException or InvalidOperationException or NotSupportedException)
+    {
+        return new { Available = false, Installed = false, UpToDate = false, Url = (string?)null, ex.Message };
+    }
+}
+
+async Task<(byte[] Png, RenderResult? Result)> RenderAsync(DeviceProfile profile, string? dashboard, string? view, bool eink, CancellationToken ct)
 {
     var status = source.Status;
     if (!status.Connected && source.States.Count == 0)
@@ -103,7 +139,7 @@ async Task<(byte[] Png, RenderResult? Result)> RenderAsync(DeviceProfile profile
     try
     {
         var parsed = Dashboard.Parse(await source.GetDashboardConfigAsync(NullIfEmpty(dashboard), ct));
-        var options = new RenderOptions(view, DateTimeOffset.Now, status.Connected ? null : "Offline");
+        var options = new RenderOptions(parsed.FindView(view), DateTimeOffset.Now, status.Connected ? null : "Offline");
         var (png, result) = DashboardRenderer.RenderPng(profile, parsed, options, source.States.Get, eink);
         return (png, result);
     }
@@ -121,4 +157,4 @@ static DeviceProfile Profile(string? device, string? orientation)
 
 static string? NullIfEmpty(string? s) => string.IsNullOrEmpty(s) ? null : s;
 
-internal sealed record TapRequest(string? Dashboard, int View, string? Device, string? Orientation, float X, float Y);
+internal sealed record TapRequest(string? Dashboard, string? View, string? Device, string? Orientation, float X, float Y);

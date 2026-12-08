@@ -14,10 +14,13 @@ RUN dotnet publish src/SuperHA.Server -c Release -o /app -p:UseAppHost=false \
 
 # ---- Run
 FROM ${BUILD_FROM}
+ARG BUILD_VERSION
 WORKDIR /app
 COPY --from=build /app /app
 
-ENV ASPNETCORE_URLS=http://0.0.0.0:8099 \
+# SUPERHA_VERSION points the dashboard toggle at frontend/superha-eink.js from the same release tag.
+ENV SUPERHA_VERSION=${BUILD_VERSION} \
+    ASPNETCORE_URLS=http://0.0.0.0:8099 \
     DOTNET_RUNNING_IN_CONTAINER=true \
     DOTNET_gcServer=0
 

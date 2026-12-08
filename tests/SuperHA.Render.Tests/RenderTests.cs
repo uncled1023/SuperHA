@@ -106,6 +106,19 @@ public class RenderTests
         Assert.True(ConditionalCard.Met(ctx, Json("""{"condition":"or","conditions":[{"condition":"numeric_state","entity":"sensor.t","above":20},{"condition":"state","entity":"x.y","state":"on"}]}""")));
     }
 
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData("", 0)]
+    [InlineData("1", 1)]
+    [InlineData("energy", 1)]
+    [InlineData("9", 0)]
+    [InlineData("nope", 0)]
+    public void FindView_TakesPathOrIndex_LikeHaUrls(string? segment, int expected)
+    {
+        var dashboard = Dashboard.Parse(Json("""{"views":[{"path":"home"},{"path":"energy"}]}"""));
+        Assert.Equal(expected, dashboard.FindView(segment));
+    }
+
     [Fact]
     public void EinkSnap_LeavesSixteenLevels()
     {

@@ -26,6 +26,9 @@ public interface IDashboardSource : IAsyncDisposable
     Task<JsonElement> GetDashboardConfigAsync(string? urlPath, CancellationToken ct = default);
 
     Task CallServiceAsync(string domain, string service, string entityId, CancellationToken ct = default);
+
+    /// <summary>Any other WebSocket command (e.g. managing dashboard resources). Not available with demo data.</summary>
+    Task<JsonElement> CommandAsync(System.Text.Json.Nodes.JsonObject command, CancellationToken ct = default);
 }
 
 /// <param name="UrlPath">null for the default dashboard.</param>

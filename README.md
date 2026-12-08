@@ -37,6 +37,7 @@ Views can be **sections**, **masonry**, **panel** or **sidebar**. The column cou
 | `src/SuperHA.Render` | The renderer: Lovelace parsing, view layouts, e-ink cards, embedded Figtree font. SkiaSharp. |
 | `src/SuperHA.Server` | ASP.NET Core app inside the add-on: the preview page, PNG rendering and live updates. |
 | `src/SuperHA` | The `net10.0-android` tablet app: full-screen board, screensaver, settings. |
+| `frontend/superha-eink.js` | The dashboard e-ink toggle: plain JavaScript that HA loads on dashboard pages. |
 | `addon/superha`, `repository.yaml` | Home Assistant add-on repository: the add-on definition, its Dockerfile (builds from the tagged release), docs and changelog. |
 | `samples/demo` | Demo states and dashboards, used by tests and by the server when no HA is configured. |
 | `tests/` | xUnit tests: a fake HA WebSocket server for the client, and render tests that write preview PNGs. |
@@ -61,6 +62,18 @@ You need the **.NET SDK 10.0.300+** (pinned in `global.json`). For the tablet ap
 4. Open **SuperHA** in the sidebar and pick a dashboard, the device and the orientation. Leave it open while you edit the dashboard: it redraws on every save and every state change. Clicking a light or switch toggles it.
 
 New versions show up as a normal add-on update in HA.
+
+### Designing with the e-ink toggle
+
+In the SuperHA panel, click **Add e-ink toggle to dashboards** once, then reload your dashboard pages. Each dashboard's header gets a tablet button that cycles through:
+
+- **Normal**: HA as usual.
+- **Side by side**: your dashboard on the left, the Nomad or Manta on the right, with device, orientation and grey-level pickers.
+- **E-ink only**: the dashboard area shows only the e-ink version.
+
+It follows the dashboard and view you're on. Stay in edit mode: the e-ink side redraws each time you save a card. Clicking a light or switch in the e-ink picture toggles it.
+
+The toggle is a small script (`frontend/superha-eink.js`) that HA loads on dashboard pages as a dashboard resource. It's served from the add-on's own release tag through jsDelivr, so it always matches the add-on version, and the add-on moves it along when it updates. It's admin-only, because the pictures come through the add-on's ingress. It hooks into HA's dashboard header, which isn't an official extension point, so an HA update could move things. If it can't find the header, the button floats in the bottom-right corner instead. To remove it, click **Remove it** in the SuperHA panel.
 
 ## Installing the tablet app
 
@@ -87,7 +100,9 @@ To try unreleased add-on changes, run the preview locally against your HA instea
 
 ## Roadmap
 
-- [ ] Run on a real Nomad and in a real HA OS install. Fix whatever that turns up.
+- [x] Run in a real HA OS install
+- [ ] Run on a real Nomad. Fix whatever that turns up.
+- [ ] Preview unsaved edits from the card editor
 - [ ] Icons (Material Design Icons, as HA uses)
 - [ ] History graphs for `sensor` / `history-graph`, plus `weather-forecast` and the energy cards
 - [ ] Pages: swipe between views, or split a view that's taller than the screen

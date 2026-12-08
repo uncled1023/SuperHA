@@ -52,5 +52,8 @@ public sealed class DemoSource(string folder) : IDashboardSource
         return Task.CompletedTask;
     }
 
+    public Task<JsonElement> CommandAsync(System.Text.Json.Nodes.JsonObject command, CancellationToken ct = default) =>
+        throw new NotSupportedException("Not available with demo data.");
+
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

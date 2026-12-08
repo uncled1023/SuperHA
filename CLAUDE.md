@@ -6,6 +6,7 @@ Home Assistant dashboards on a Supernote Nomad e-ink tablet, all in C# / .NET 10
 - `src/SuperHA.Core`: HA WebSocket client, `HaConnection` (reconnecting), `StateStore`, `DemoSource`, `ChangeThrottle`. No UI.
 - `src/SuperHA.Render`: Lovelace parsing (`Layout/`), cards (`Cards/`), `DashboardRenderer`, `Theme` (embedded Figtree font). Must stay platform-neutral.
 - `src/SuperHA.Server`: ASP.NET Core minimal API plus `wwwroot/index.html`, served through HA ingress, so every URL must be relative.
+- `frontend/superha-eink.js`: dashboard e-ink toggle, plain JS with no build step. Loaded via jsDelivr from the release tag, so changes only reach HA with a new tag. It hooks HA's private DOM (`home-assistant-main` > `ha-panel-lovelace` > `hui-root` > `.action-items` / `#view`); re-check against new HA versions. Run `node --check` on it after editing.
 - `src/SuperHA`: Android app (`BoardView` hosts an `SKCanvasView`; `DashboardController` drives it).
 - `addon/superha` + `repository.yaml`: HA add-on repository. The Dockerfile clones and builds the git tag `v<config.yaml version>` from GitHub, because the add-on build context is only that folder.
 - `samples/demo`: demo states and dashboards, used by tests and by the server's demo mode.

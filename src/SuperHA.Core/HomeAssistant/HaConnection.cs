@@ -150,6 +150,9 @@ public sealed class HaConnection : IDashboardSource
     public Task CallServiceAsync(string domain, string service, string entityId, CancellationToken ct = default) =>
         RequireClient().CallServiceAsync(domain, service, entityId, ct);
 
+    public Task<JsonElement> CommandAsync(JsonObject command, CancellationToken ct = default) =>
+        RequireClient().CommandAsync(command, ct);
+
     private HaWebSocketClient RequireClient() =>
         _client ?? throw new InvalidOperationException(Status.Message);
 

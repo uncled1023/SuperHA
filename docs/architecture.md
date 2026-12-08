@@ -46,6 +46,17 @@ What can still differ is anti-aliasing between Skia's Linux and Android builds, 
 - **Colour becomes something else.** "On" means a solid black tile or a filled dot. Heating or cooling is written in words. Gauge severity is carried by the value.
 - Redraw only when something on screen changed. The tablet works out which entities the current view mentions and ignores changes to all others. Changes are batched by `ChangeThrottle`: at most one redraw per 5 s on the tablet and one per second for the preview. Plus one redraw a minute for the clock.
 
+## The dashboard toggle
+
+`frontend/superha-eink.js` is loaded by HA's frontend on every page, once added as a dashboard resource (`lovelace/resources/create`, done from the add-on panel). On dashboard pages, for admin users, it:
+
+1. Puts a button in `hui-root`'s `.action-items`, falling back to a floating button.
+2. Finds the add-on (`supervisor/api` `/addons`), takes its `ingress_entry`, and opens an ingress session (`/ingress/session`, renewed every minute through `/ingress/validate_session`), exactly as HA's own add-on panels do.
+3. Shows `render.png` for the current dashboard and view (taken from the URL; `view` may be a path or an index), and reloads it on each tick of the add-on's `/events` stream.
+4. For side by side, adds a right margin to `hui-root`'s `#view` container, so the dashboard reflows instead of hiding under the panel.
+
+The resource URL points at jsDelivr for the release tag (`…/SuperHA@v<version>/frontend/superha-eink.js`). The add-on image carries its version in `SUPERHA_VERSION`, and on every connect the add-on moves an installed resource to its own version.
+
 ## Data flow
 
 - **Add-on**: `HaConnection.ForSupervisor(SUPERVISOR_TOKEN)` → `ws://supervisor/core/websocket` (needs `homeassistant_api: true`). The page is served through HA ingress, so every URL is relative. `/events` is a Server-Sent Events stream that ticks on each throttled change, and the page then reloads `render.png`. `POST /api/tap` re-renders to find the tap target and calls `homeassistant.toggle`.

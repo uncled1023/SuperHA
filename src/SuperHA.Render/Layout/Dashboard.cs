@@ -12,6 +12,18 @@ public sealed class Dashboard
     /// <summary>Set when the dashboard is strategy-generated (HA builds it on the fly; there's no config to draw).</summary>
     public string? Strategy { get; private init; }
 
+    /// <summary>
+    /// The view index for a URL segment as HA uses it: a view's <c>path</c>, or its index.
+    /// Unknown or missing means the first view.
+    /// </summary>
+    public int FindView(string? pathOrIndex)
+    {
+        if (string.IsNullOrEmpty(pathOrIndex)) return 0;
+        for (var i = 0; i < Views.Count; i++)
+            if (string.Equals(Views[i].Path, pathOrIndex, StringComparison.Ordinal)) return i;
+        return int.TryParse(pathOrIndex, out var index) && index >= 0 && index < Views.Count ? index : 0;
+    }
+
     public static Dashboard Parse(JsonElement config) => new()
     {
         Title = config.Str("title"),

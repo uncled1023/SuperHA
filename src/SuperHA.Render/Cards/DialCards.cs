@@ -116,7 +116,10 @@ public sealed class ThermostatCard(JsonElement config) : Card(config)
 
         var action = state.GetString("hvac_action") is { } act ? StateFormatter.Titleize(act) : StateFormatter.Value(state);
         ctx.TextMiddle(action, cx, cy - d * 0.2f, 17, Weight.Medium, t.Soft, SKTextAlign.Center);
-        ctx.TextMiddle(targetText, cx, cy + 4, Math.Min(64, d * 0.22f), Weight.Bold, align: SKTextAlign.Center, maxWidth: d * 0.7f);
+        // Shrink rather than truncate: "68–72°" must stay readable inside the dial.
+        var size = Math.Min(64, d * 0.22f);
+        while (size > 18 && ctx.Measure(targetText, size, Weight.Bold) > d * 0.62f) size -= 2;
+        ctx.TextMiddle(targetText, cx, cy + 4, size, Weight.Bold, align: SKTextAlign.Center, maxWidth: d * 0.7f);
         if (current is { } cur)
             ctx.TextMiddle($"Now {StateFormatter.Number(cur)}°", cx, cy + d * 0.2f, 16, Weight.Regular, t.Soft, SKTextAlign.Center);
     }
