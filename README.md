@@ -127,7 +127,7 @@ HA builds the add-on from the git tag `v<version>`, so a release is:
 
 1. Bump `version` in `addon/superha/config.yaml` (and `ApplicationDisplayVersion` / `ApplicationVersion` in `src/SuperHA/SuperHA.csproj`), and add an entry to `addon/superha/CHANGELOG.md`.
 2. Commit, then tag and push: `git tag v0.3.0 && git push && git push --tags`.
-3. Build the APK with `./build.ps1` and attach it to the GitHub release as `SuperHA.apk`: `gh release create v0.3.0 artifacts/io.github.uncled1023.superha-Signed.apk#SuperHA.apk --notes-file addon/superha/CHANGELOG.md`. Always build it on the same machine: updates must be signed with the same key as the installed app.
+3. Build the APK with `./build.ps1` and attach it to the GitHub release as `SuperHA.apk`: `cp artifacts/io.github.uncled1023.superha-Signed.apk artifacts/SuperHA.apk && gh release create v0.3.0 artifacts/SuperHA.apk --notes-file addon/superha/CHANGELOG.md`. Always build it on the same machine: updates must be signed with the same key as the installed app.
 
 To try unreleased add-on changes, run the preview locally against your HA instead: set `HA_URL` and `HA_TOKEN` and use `dotnet run --project src/SuperHA.Server`.
 
