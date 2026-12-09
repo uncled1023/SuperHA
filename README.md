@@ -2,11 +2,19 @@
 
 A **Home Assistant dashboard for the Supernote** Nomad (and Manta). When the tablet isn't being used to write, it becomes an e-ink wall panel for your home, drawn in crisp black and white from a dashboard you design in Home Assistant itself. A companion **Home Assistant add-on** shows you exactly what the tablet will display, live, while you edit.
 
-<p align="center"><img src="docs/preview-nomad.png" width="45%" alt="A sections dashboard on the Nomad"> <img src="docs/preview-manta-landscape.png" width="52%" alt="A classic dashboard on the Manta, on its side"></p>
+<p align="center"><img src="docs/images/split-view.png" width="80%" alt="A Home Assistant dashboard with its e-ink version beside it, in side-by-side mode"></p>
+<p align="center"><em>Side by side on HA's own dashboard page: edit on the left, see the tablet's version on the right.</em></p>
+
+<p align="center">
+  <img src="docs/images/eink-home.png" width="32%" alt="E-ink board: lights, thermostat, weather and calendar">
+  <img src="docs/images/eink-energy.png" width="32%" alt="E-ink board: energy gauges, distribution, devices and gas">
+  <img src="docs/images/eink-everyday.png" width="32%" alt="E-ink board: clocks, areas, alarm, lights and humidifier">
+</p>
+<p align="center"><em>What the Nomad shows (demo data): views as tabs, pages at the bottom, a gear for settings.</em></p>
 
 *Not made by or affiliated with Ratta / Supernote or Nabu Casa / Home Assistant.*
 
-> **Status: v0.2, untested on hardware.** The renderer, the add-on preview and the tablet app all build and pass their tests, and the preview has been tried against demo data. Nothing has run on a real Nomad or inside a real HA yet. See [Roadmap](#roadmap).
+> **Status: v0.9.** Runs in a real HA OS install and on a Nomad: the board, taps, pages, view tabs and the live preview all work. The screensaver mode is still untested on the device. See [Roadmap](#roadmap).
 
 ## How it works
 
@@ -142,7 +150,8 @@ To try unreleased add-on changes, run the preview locally against your HA instea
 ## Roadmap
 
 - [x] Run in a real HA OS install
-- [ ] Run on a real Nomad. Fix whatever that turns up.
+- [x] Run on a real Nomad
+- [ ] Screensaver mode on a real Nomad
 - [ ] Preview unsaved edits from the card editor
 - [x] Icons (Material Design Icons, as HA uses)
 - [x] History graphs for `sensor`, `history-graph` and mini-graph-card, plus `weather-forecast`
