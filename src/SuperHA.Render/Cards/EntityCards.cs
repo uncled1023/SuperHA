@@ -125,7 +125,7 @@ public sealed class EntityCard(JsonElement config) : Card(config)
 
     private bool HasGraph => Type == "sensor" && Config.Str("graph") == "line" && Config.Str("entity") is not null;
 
-    private double Hours => Math.Clamp(Config.Num("hours_to_show") ?? 24, 1, 24 * 14);
+    private double Hours => Math.Clamp(Config.Num("hours_to_show") ?? 24, 0.05, 24 * 14);
 
     public override IEnumerable<DataNeed> Needs => HasGraph ? [new HistoryNeed([Config.Str("entity")!], Hours)] : [];
 

@@ -15,7 +15,7 @@ public sealed class HistoryGraphCard(JsonElement config) : Card(config)
 
     private readonly List<EntityRef> _entities = config.Arr("entities").Select(EntityRef.Parse).Where(e => e.EntityId is not null).ToList();
 
-    private double Hours => Math.Clamp(Config.Num("hours_to_show") ?? 24, 1, 24 * 14);
+    private double Hours => Math.Clamp(Config.Num("hours_to_show") ?? 24, 0.05, 24 * 14);
     private string? Title => Config.Str("title");
 
     public override IEnumerable<DataNeed> Needs =>
@@ -105,7 +105,7 @@ public sealed class MiniGraphCard(JsonElement config) : Card(config)
         .Concat(config.Str("entity") is { } single ? [new EntityRef(single, null, null, default)] : [])
         .Where(e => e.EntityId is not null).ToList();
 
-    private double Hours => Math.Clamp(Config.Num("hours_to_show") ?? 24, 1, 24 * 14);
+    private double Hours => Math.Clamp(Config.Num("hours_to_show") ?? 24, 0.05, 24 * 14);
     private bool Show(string what) => Config.Obj("show").Bool(what) ?? true;
 
     public override int DefaultGridColumns => 6;

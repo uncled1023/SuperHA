@@ -63,7 +63,7 @@ public class IconTests
             "plug", "power", "lock", "problem", "safety", "temperature", "humidity", "apparent_power", "reactive_power",
             "energy", "illuminance", "pressure", "atmospheric_pressure", "carbon_dioxide", "pm25", "pm10", "pm1", "voltage",
             "current", "water", "timestamp", "date", "duration", "signal_strength", "monetary", "distance", "speed",
-            "wind_speed", "precipitation", "precipitation_intensity", "volatile_organic_compounds",
+            "wind_speed", "precipitation", "precipitation_intensity", "volatile_organic_compounds", "data_rate", "data_size",
         ];
         string[] states =
         [

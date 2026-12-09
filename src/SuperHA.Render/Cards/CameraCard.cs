@@ -63,7 +63,11 @@ public sealed class CameraCard(JsonElement config) : Card(config)
         else if (still is null)
             ctx.TextMiddle("Loading snapshot…", rect.MidX, rect.MidY, 15, Weight.Medium, align: SKTextAlign.Center);
         else if (still.Image is not { } image)
-            ctx.TextMiddle("The camera gave no picture", rect.MidX, rect.MidY, 15, Weight.Medium, align: SKTextAlign.Center);
+        {
+            var camera = ctx.State(Camera);
+            var why = camera is null ? "Camera not found" : !camera.IsAvailable ? "Camera unavailable" : "The camera gave no picture";
+            ctx.TextMiddle(why, rect.MidX, rect.MidY, 15, Weight.Medium, align: SKTextAlign.Center);
+        }
         else
         {
             // Cover the card, cropping the picture's longer side.

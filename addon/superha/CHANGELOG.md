@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.1
+
+- **Tall vertical stacks page cleanly.** A `vertical-stack` taller than the screen is broken between its cards instead of being cut, in masonry and sections views; a stack that fits stays together. Stacks' `title` is now shown, and stays with the first card below it.
+- Graphs accept short windows such as `hours_to_show: 0.1` (6 minutes) instead of forcing at least an hour.
+- Icons for `data_rate` and `data_size` sensors.
+- Camera cards say "Camera unavailable" or "Camera not found" instead of a generic message.
+- `multiple-entity-row` shows "not found" and "—" for entities that no longer exist, instead of leaving blanks.
+
 ## 0.5.0
 
 - **Controls.** Tiles show their `features`: `light-brightness` is a bar you tap at 10 %…100 %. Thermostats get − / + buttons for the target (two pairs for a low–high range) and their `climate-hvac-modes` feature as mode buttons. Every tap calls the matching HA service.

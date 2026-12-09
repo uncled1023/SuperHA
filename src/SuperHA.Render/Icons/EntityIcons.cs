@@ -122,6 +122,8 @@ public static class EntityIcons
         "duration" => "progress-clock",
         "signal_strength" => "wifi",
         "monetary" => "cash",
+        "data_rate" => "transmission-tower",
+        "data_size" => "database",
         "distance" => "arrow-left-right",
         "speed" or "wind_speed" => "weather-windy",
         "precipitation" or "precipitation_intensity" => "weather-rainy",

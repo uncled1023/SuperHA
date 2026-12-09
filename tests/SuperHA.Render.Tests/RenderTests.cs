@@ -262,6 +262,46 @@ public class RenderTests
         Assert.Equal("Rainy", WeatherForecastCard.Condition("rainy"));
     }
 
+    private static string TallStack(int cards, string title = "Network") =>
+        "{\"type\":\"vertical-stack\",\"title\":\"" + title + "\",\"cards\":[" +
+        string.Join(",", Enumerable.Range(0, cards).Select(i => "{\"type\":\"entity\",\"entity\":\"sensor.house_power\",\"name\":\"Card " + i + "\"}")) + "]}";
+
+    [Theory]
+    [InlineData("masonry")]
+    [InlineData("sections")]
+    public async Task TallStacks_BreakBetweenTheirCards_TitleStaysWithFirst(string viewType)
+    {
+        var (source, _) = await LoadAsync(null);
+        var cards = $"[{TallStack(7)}]";
+        var view = viewType == "sections" ? $$"""{"type":"sections","sections":[{"type":"grid","cards":{{cards}}}]}""" : $$"""{"cards":{{cards}}}""";
+        var parsed = Dashboard.Parse(Json($$"""{"views":[{{view}}]}""")).Views[0];
+        using var bitmap = new SKBitmap(10, 10);
+        using var canvas = new SKCanvas(bitmap);
+        var ctx = new RenderContext(canvas, 1, source.States.Get, Now);
+        const float page = 420;
+
+        var arrangement = ViewLayout.Arrange(ctx, parsed, 340, page);
+
+        Assert.DoesNotContain(arrangement.Cards, p => p.Card is VerticalStackCard); // broken up...
+        Assert.Equal(8, arrangement.Cards.Count);                                     // ...into title + 7 cards
+        Assert.True(arrangement.Pages >= 3);
+        foreach (var (_, rect) in arrangement.Cards)
+            Assert.Equal(Math.Floor(rect.Top / page + 0.0001), Math.Floor((rect.Bottom - 0.5) / page)); // nothing straddles
+        var title = Assert.IsType<HeadingCard>(arrangement.Cards[0].Card);
+        Assert.Equal(Math.Floor(arrangement.Cards[0].Rect.Top / page), Math.Floor(arrangement.Cards[1].Rect.Top / page));
+    }
+
+    [Fact]
+    public async Task ShortStacks_StayWhole()
+    {
+        var (source, _) = await LoadAsync(null);
+        var parsed = Dashboard.Parse(Json($$"""{"views":[{"cards":[{{TallStack(2)}}]}]}""")).Views[0];
+        using var bitmap = new SKBitmap(10, 10);
+        using var canvas = new SKCanvas(bitmap);
+        var arrangement = ViewLayout.Arrange(new RenderContext(canvas, 1, source.States.Get, Now), parsed, 340, 800);
+        Assert.IsType<VerticalStackCard>(Assert.Single(arrangement.Cards).Card);
+    }
+
     [Fact]
     public void EinkSnap_LeavesSixteenLevels()
     {

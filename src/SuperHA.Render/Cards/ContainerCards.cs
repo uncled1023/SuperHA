@@ -5,23 +5,42 @@ using SuperHA.Core.HomeAssistant;
 
 namespace SuperHA.Render.Cards;
 
-/// <summary><c>type: vertical-stack</c>.</summary>
-public sealed class VerticalStackCard(JsonElement config) : Card(config)
+/// <summary>
+/// <c>type: vertical-stack</c>, with its optional <c>title</c>. Normally one block; when it's taller
+/// than a page, the layout breaks it between its <see cref="Parts"/> (title, then each card).
+/// </summary>
+public sealed class VerticalStackCard : Card
 {
-    private readonly List<Card> _cards = CardFactory.CreateAll(config.Arr("cards"));
+    private readonly List<Card> _cards;
+
+    public VerticalStackCard(JsonElement config) : base(config)
+    {
+        _cards = CardFactory.CreateAll(config.Arr("cards"));
+        var parts = new List<Card>();
+        if (config.Str("title") is { Length: > 0 } title)
+        {
+            using var doc = JsonDocument.Parse(new JsonObject { ["type"] = "heading", ["heading"] = title }.ToJsonString());
+            parts.Add(new HeadingCard(doc.RootElement.Clone()));
+        }
+        parts.AddRange(_cards);
+        Parts = parts;
+    }
 
     public override IEnumerable<Card> Children => _cards;
 
+    /// <summary>The title (as a heading) and the cards, in order: the pieces a page break may fall between.</summary>
+    public IReadOnlyList<Card> Parts { get; }
+
     public override float Measure(RenderContext ctx, float width)
     {
-        var heights = _cards.Select(c => c.Measure(ctx, width)).Where(h => h > 0).ToList();
+        var heights = Parts.Select(c => c.Measure(ctx, width)).Where(h => h > 0).ToList();
         return heights.Sum() + Math.Max(0, heights.Count - 1) * ctx.Theme.Gap;
     }
 
     public override void Draw(RenderContext ctx, SKRect rect)
     {
         var y = rect.Top;
-        foreach (var card in _cards)
+        foreach (var card in Parts)
         {
             var h = card.Measure(ctx, rect.Width);
             if (h <= 0) continue;

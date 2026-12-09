@@ -94,13 +94,19 @@ public sealed class MultipleEntityRowCard(JsonElement config) : Card(config)
         var columns = new List<(string Label, string Value)>();
         foreach (var e in row.Arr("entities"))
         {
-            var state = ctx.State(e.Str("entity")) ?? main;
-            if (state is null) continue;
+            // An extra without its own entity reads an attribute of the main one.
+            var state = e.Str("entity") is { } id ? ctx.State(id) : main;
+            var name = e.Str("name") ?? state?.FriendlyName ?? e.Str("entity") ?? "";
+            if (state is null)
+            {
+                columns.Add((name, "—"));
+                continue;
+            }
             var value = e.Str("attribute") is { } attr ? AttributeValue(state, attr) : StateFormatter.Value(state);
             if (e.Str("unit") is { } unit && e.Str("attribute") is not null) value += " " + unit;
-            columns.Add((e.Str("name") ?? state.FriendlyName, value));
+            columns.Add((name, value));
         }
-        if (row.Bool("show_state") != false && main is not null) columns.Add(("", StateFormatter.Value(main)));
+        if (row.Bool("show_state") != false) columns.Add(("", main is null ? "not found" : StateFormatter.Value(main)));
 
         var x = right;
         foreach (var (label, value) in Enumerable.Reverse(columns))
@@ -120,7 +126,7 @@ public sealed class MultipleEntityRowCard(JsonElement config) : Card(config)
         var nameLeft = left;
         if (ctx.Icon(EntityIcons.For(main, row.Str("icon")), left + 11, cy, 24, main?.IsAvailable == true ? t.Ink : t.Rule)) nameLeft += 30;
         ctx.TextMiddle(row.Str("name") ?? main?.FriendlyName ?? row.Str("entity") ?? "", nameLeft, cy, 16, Weight.Regular,
-            maxWidth: Math.Max(20, x - nameLeft));
+            main is null ? t.Rule : null, maxWidth: Math.Max(20, x - nameLeft));
     }
 
     private static string AttributeValue(EntityState s, string attribute) =>

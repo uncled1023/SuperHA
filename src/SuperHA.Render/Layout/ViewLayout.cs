@@ -81,13 +81,11 @@ public static class ViewLayout
 
         foreach (var card in view.Cards)
         {
-            var h = card.Measure(ctx, colWidth);
-            if (h <= 0) continue;
+            var parts = Expand(ctx, card, colWidth, pageHeight);
+            if (parts.Count == 0) continue;
             var col = Array.IndexOf(next, next.Min());
-            var y = Fit(next[col], h, pageHeight);
-            var x = col * (colWidth + gap);
-            placed.Add(new Placed(card, new SKRect(x, y, x + colWidth, y + h)));
-            next[col] = y + h + gap;
+            var bottom = StackParts(parts, col * (colWidth + gap), colWidth, next[col], gap, pageHeight, placed);
+            next[col] = bottom + gap;
         }
         return Math.Max(0, next.Max() - gap);
     }
@@ -142,6 +140,27 @@ public static class ViewLayout
         (int Start, int Count, float Height)? headingRow = null; // last row, if it was only headings
         foreach (var r in rows)
         {
+            // A row holding a stack taller than a page is laid out column by column instead, each
+            // card's parts (a tall stack's title and cards) flowing down and across page breaks.
+            var split = r.Select(c => Expand(ctx, c.Card, c.Cols * unit - gap, pageHeight)).ToList();
+            if (split.Any(parts => parts.Count > 1))
+            {
+                var firstAt = split.Where(p => p.Count > 0).Min(p => Fit(y, p[0].Height, pageHeight));
+                if (headingRow is { } heading && PageOf(firstAt, pageHeight) > PageOf(placed[heading.Start].Rect.Top, pageHeight))
+                    y = MoveHeading(placed, heading, PageOf(firstAt, pageHeight) * pageHeight) + heading.Height + gap;
+                var rowBottom = y;
+                var cx = left;
+                for (var i = 0; i < r.Count; i++)
+                {
+                    if (split[i].Count > 0)
+                        rowBottom = Math.Max(rowBottom, StackParts(split[i], cx, r[i].Cols * unit - gap, y, gap, pageHeight, placed));
+                    cx += r[i].Cols * unit;
+                }
+                headingRow = null;
+                y = rowBottom + gap;
+                continue;
+            }
+
             var h = r.Max(c => c.Height);
             var at = Fit(y, h, pageHeight);
 
@@ -150,13 +169,7 @@ public static class ViewLayout
             if (headingRow is { } hr && hr.Height + gap + h <= pageHeight
                 && PageOf(at, pageHeight) > PageOf(placed[hr.Start].Rect.Top, pageHeight))
             {
-                var headingTop = PageOf(at, pageHeight) * pageHeight;
-                var shift = headingTop - placed[hr.Start].Rect.Top;
-                for (var i = hr.Start; i < hr.Start + hr.Count; i++)
-                {
-                    var p = placed[i];
-                    placed[i] = p with { Rect = SKRect.Create(p.Rect.Left, p.Rect.Top + shift, p.Rect.Width, p.Rect.Height) };
-                }
+                var headingTop = MoveHeading(placed, hr, PageOf(at, pageHeight) * pageHeight);
                 at = Fit(headingTop + hr.Height + gap, h, pageHeight);
             }
 
@@ -171,6 +184,48 @@ public static class ViewLayout
                 x += cols * unit;
             }
             headingRow = r.All(c => c.Card is HeadingCard) ? (start, r.Count, h) : null;
+            y = at + h + gap;
+        }
+        return y - gap;
+    }
+
+    /// <summary>Moves an already placed heading row so it starts at <paramref name="top"/>; returns that top.</summary>
+    private static float MoveHeading(List<Placed> placed, (int Start, int Count, float Height) heading, float top)
+    {
+        var shift = top - placed[heading.Start].Rect.Top;
+        for (var i = heading.Start; i < heading.Start + heading.Count; i++)
+        {
+            var p = placed[i];
+            placed[i] = p with { Rect = SKRect.Create(p.Rect.Left, p.Rect.Top + shift, p.Rect.Width, p.Rect.Height) };
+        }
+        return top;
+    }
+
+    /// <summary>
+    /// A card as the blocks a page break may fall between: itself if it fits on a page, otherwise,
+    /// for a vertical stack, its title and cards (recursively). Other tall cards stay whole and split.
+    /// </summary>
+    private static List<(Card Card, float Height)> Expand(RenderContext ctx, Card card, float width, float pageHeight)
+    {
+        var h = card.Measure(ctx, width);
+        if (h <= 0) return [];
+        if (card is VerticalStackCard stack && h > pageHeight)
+            return stack.Parts.SelectMany(part => Expand(ctx, part, width, pageHeight)).ToList();
+        return [(card, h)];
+    }
+
+    /// <summary>Places blocks top to bottom from <paramref name="y"/>, each kept on one page, a heading kept with the block after it. Returns the bottom.</summary>
+    private static float StackParts(List<(Card Card, float Height)> parts, float x, float width, float y, float gap, float pageHeight,
+        List<Placed> placed)
+    {
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var (card, h) = parts[i];
+            var need = card is HeadingCard && i + 1 < parts.Count && h + gap + parts[i + 1].Height <= pageHeight
+                ? h + gap + parts[i + 1].Height
+                : h;
+            var at = Fit(y, need, pageHeight);
+            placed.Add(new Placed(card, new SKRect(x, at, x + width, at + h)));
             y = at + h + gap;
         }
         return y - gap;
