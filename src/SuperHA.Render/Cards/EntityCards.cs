@@ -14,7 +14,10 @@ public sealed class TileCard(JsonElement config) : Card(config)
 {
     public override int DefaultGridColumns => 6;
 
-    public override float Measure(RenderContext ctx, float width) => Config.Bool("vertical") == true ? 112 : 64;
+    private float HeadHeight => Config.Bool("vertical") == true ? 112 : 64;
+
+    public override float Measure(RenderContext ctx, float width) =>
+        HeadHeight + Features.Height(Features.Supported(Config, ctx.State(Config.Str("entity"))).Count);
 
     public override void Draw(RenderContext ctx, SKRect rect)
     {
@@ -28,26 +31,36 @@ public sealed class TileCard(JsonElement config) : Card(config)
         if (active) ctx.Fill(rect, t.Ink, t.Radius); else ctx.CardFrame(rect);
 
         var name = nameOverride ?? state?.FriendlyName ?? entityId ?? "";
-        var value = state is null ? "not found" : StateFormatter.Value(state);
+        var value = state is null ? "not found" : Features.StateContent(Config, state, ctx.Now);
+        var head = new SKRect(rect.Left, rect.Top, rect.Right, rect.Top + HeadHeight);
 
         if (Config.Bool("vertical") == true)
         {
-            var cx = rect.MidX;
-            DrawMark(ctx, cx, rect.Top + 30, active, state, Config.Str("icon"));
-            ctx.TextMiddle(name, cx, rect.Top + 66, 16, Weight.Medium, fg, SKTextAlign.Center, rect.Width - 16);
-            ctx.TextMiddle(value, cx, rect.Top + 88, 14, Weight.Regular, soft, SKTextAlign.Center, rect.Width - 16);
+            var cx = head.MidX;
+            DrawMark(ctx, cx, head.Top + 30, active, state, Config.Str("icon"));
+            ctx.TextMiddle(name, cx, head.Top + 66, 16, Weight.Medium, fg, SKTextAlign.Center, head.Width - 16);
+            ctx.TextMiddle(value, cx, head.Top + 88, 14, Weight.Regular, soft, SKTextAlign.Center, head.Width - 16);
         }
         else
         {
-            var cy = rect.MidY;
-            DrawMark(ctx, rect.Left + 30, cy, active, state, Config.Str("icon"));
-            var textLeft = rect.Left + 54;
-            var maxWidth = rect.Right - textLeft - 10;
+            var cy = head.MidY;
+            DrawMark(ctx, head.Left + 30, cy, active, state, Config.Str("icon"));
+            var textLeft = head.Left + 54;
+            var maxWidth = head.Right - textLeft - 10;
             ctx.TextMiddle(name, textLeft, cy - 10, 16, Weight.Medium, fg, maxWidth: maxWidth);
             ctx.TextMiddle(value, textLeft, cy + 11, 14, Weight.Regular, soft, maxWidth: maxWidth);
         }
 
-        if (state is not null) ctx.AddHit(rect, state.EntityId, ResolveTap(Config, state));
+        // The tile's own tap (toggle) covers the head; feature rows have their own targets.
+        if (state is not null) ctx.AddHit(head, state.EntityId, ResolveTap(Config, state));
+
+        if (state is null) return;
+        var y = head.Bottom;
+        foreach (var feature in Features.Supported(Config, state))
+        {
+            Features.Draw(ctx, new SKRect(rect.Left + 12, y, rect.Right - 12, y + Features.RowHeight), feature, state, active);
+            y += Features.RowHeight + Features.Gap;
+        }
     }
 
     /// <summary>HA's icon in a disc: white on an active (black) tile, grey otherwise. A dot when there's no icon.</summary>

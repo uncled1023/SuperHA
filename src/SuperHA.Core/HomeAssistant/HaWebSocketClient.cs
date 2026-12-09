@@ -115,14 +115,18 @@ public sealed class HaWebSocketClient : IAsyncDisposable
         }
     }
 
-    public Task CallServiceAsync(string domain, string service, string entityId, CancellationToken ct = default) =>
-        CommandAsync(new JsonObject
+    public Task CallServiceAsync(string domain, string service, string entityId, JsonObject? data = null, CancellationToken ct = default)
+    {
+        var command = new JsonObject
         {
             ["type"] = "call_service",
             ["domain"] = domain,
             ["service"] = service,
             ["target"] = new JsonObject { ["entity_id"] = entityId },
-        }, ct);
+        };
+        if (data is not null) command["service_data"] = data.DeepClone();
+        return CommandAsync(command, ct);
+    }
 
     private async Task SendAsync(JsonObject message, CancellationToken ct)
     {

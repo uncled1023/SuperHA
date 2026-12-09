@@ -5,6 +5,52 @@
       "title": "Overview",
       "cards": [
         {
+          "type": "custom:vertical-stack-in-card",
+          "cards": [
+            {
+              "type": "custom:banner-card",
+              "heading": [
+                "mdi:flash",
+                "Energy"
+              ]
+            },
+            {
+              "type": "custom:multiple-entity-row",
+              "entity": "sensor.house_power",
+              "name": "House",
+              "entities": [
+                {
+                  "entity": "sensor.solar_power",
+                  "name": "Solar"
+                },
+                {
+                  "entity": "sensor.energy_today",
+                  "name": "Today"
+                }
+              ]
+            },
+            {
+              "type": "custom:multiple-entity-row",
+              "entity": "sensor.home_battery",
+              "name": "Battery",
+              "show_state": true,
+              "entities": [
+                {
+                  "entity": "climate.living_room",
+                  "attribute": "current_temperature",
+                  "name": "Indoor",
+                  "unit": "°C"
+                }
+              ]
+            },
+            {
+              "type": "sensor",
+              "entity": "sensor.house_power",
+              "graph": "line"
+            }
+          ]
+        },
+        {
           "type": "entities",
           "title": "Lights",
           "entities": [
@@ -37,6 +83,15 @@
           "type": "weather-forecast",
           "entity": "weather.home",
           "forecast_type": "hourly"
+        },
+        {
+          "type": "custom:webrtc-camera",
+          "entity": "camera.front_door",
+          "ui": true
+        },
+        {
+          "type": "custom:teamtracker-card",
+          "entity": "sensor.team_tracker_live"
         },
         {
           "type": "glance",

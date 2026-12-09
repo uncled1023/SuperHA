@@ -16,7 +16,12 @@
             },
             {
               "type": "tile",
-              "entity": "light.kitchen"
+              "entity": "light.kitchen",
+              "features": [
+                {
+                  "type": "light-brightness"
+                }
+              ]
             },
             {
               "type": "tile",
@@ -25,7 +30,11 @@
             {
               "type": "tile",
               "entity": "sensor.living_room_temperature",
-              "name": "Temperature"
+              "name": "Temperature",
+              "state_content": [
+                "state",
+                "last_changed"
+              ]
             },
             {
               "type": "tile",
@@ -41,7 +50,17 @@
             },
             {
               "type": "thermostat",
-              "entity": "climate.living_room"
+              "entity": "climate.living_room",
+              "features": [
+                {
+                  "type": "climate-hvac-modes",
+                  "hvac_modes": [
+                    "off",
+                    "heat",
+                    "cool"
+                  ]
+                }
+              ]
             }
           ]
         },
@@ -114,6 +133,16 @@
             {
               "type": "tile",
               "entity": "person.sam"
+            },
+            {
+              "type": "picture-glance",
+              "title": "Front door",
+              "camera_image": "camera.front_door",
+              "entities": [
+                "lock.front_door",
+                "light.porch",
+                "binary_sensor.back_door"
+              ]
             }
           ]
         },
@@ -176,6 +205,22 @@
               "type": "button",
               "entity": "input_boolean.guest_mode",
               "name": "Guests"
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Sport",
+              "icon": "mdi:soccer"
+            },
+            {
+              "type": "custom:teamtracker-card",
+              "entity": "sensor.team_tracker",
+              "show_league": true,
+              "show_rank": true
             }
           ]
         }

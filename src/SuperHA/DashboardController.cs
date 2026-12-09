@@ -136,15 +136,16 @@ internal sealed class DashboardController : IDisposable
 
     private async void OnTapped(object? sender, HitRegion hit)
     {
-        if (_source is not { } source || hit.Action != TapAction.Toggle) return;
+        if (_source is not { } source) return;
         try
         {
-            await source.CallServiceAsync("homeassistant", "toggle", hit.EntityId);
+            if (hit.Action == TapAction.Toggle) await source.CallServiceAsync("homeassistant", "toggle", hit.EntityId);
+            else if (hit is { Action: TapAction.Service, Call: { } call }) await source.CallServiceAsync(call.Domain, call.Service, call.EntityId, call.Data);
             // The resulting state_changed event triggers the redraw.
         }
         catch (Exception ex)
         {
-            Redraw($"Couldn't toggle: {ex.Message}"); // shown in the header until the next redraw
+            Redraw($"That didn't work: {ex.Message}"); // shown in the header until the next redraw
         }
     }
 

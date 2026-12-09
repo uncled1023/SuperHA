@@ -25,7 +25,9 @@ A **Home Assistant dashboard for the Supernote** Nomad (and Manta). When the tab
 
 ### Supported cards
 
-`entities`, `glance`, `tile`, `button`, `heading`, `markdown` (plain text; templates aren't evaluated), `entity`, `sensor` (value only for now), `gauge`, `thermostat`, `calendar` (as an agenda of the next few days), `sensor` with `graph: line`, `history-graph`, `weather-forecast`, `vertical-stack`, `horizontal-stack`, `grid`, `conditional`, Mushroom entity/light/fan/cover/lock cards (drawn as tiles), the Atomic Calendar Revive, Calendar Card Pro and Week Planner calendar cards (drawn as the agenda), and `custom:mini-graph-card`.
+`entities`, `glance`, `tile`, `button`, `heading`, `markdown` (plain text; templates aren't evaluated), `entity`, `sensor` (value only for now), `gauge`, `thermostat`, `calendar` (as an agenda of the next few days), `sensor` with `graph: line`, `history-graph`, `weather-forecast`, `vertical-stack`, `horizontal-stack`, `grid`, `conditional`, Mushroom entity/light/fan/cover/lock cards (drawn as tiles), the Atomic Calendar Revive, Calendar Card Pro and Week Planner calendar cards (drawn as the agenda), `custom:mini-graph-card`, `custom:teamtracker-card`, `custom:vertical-stack-in-card`, `custom:multiple-entity-row`, `custom:banner-card`, and camera cards (`custom:webrtc-camera`, `picture-entity`, `picture-glance`) as greyscale snapshots refreshed every 5 minutes.
+
+Tile `features` (`light-brightness`), thermostat − / + and `climate-hvac-modes` buttons, and `state_content` work too, and tapping them calls the matching HA service.
 
 Views can be **sections**, **masonry**, **panel** or **sidebar**. A view taller than the screen is split into pages, without cutting cards in half and keeping section headings with their cards. Swipe up or left for the next page, down or right for the previous one, or tap the arrows on the `‹ 1 / 3 ›` bar at the bottom. The column count follows the screen width as HA's does, and `grid_options.columns` is respected in sections. Anything else falls back to an entity list labelled with its card type.
 

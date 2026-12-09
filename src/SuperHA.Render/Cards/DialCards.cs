@@ -57,8 +57,19 @@ public sealed class ThermostatCard(JsonElement config) : Card(config)
 
     private static float Diameter(float width, float pad) => Math.Min(width - 2 * pad, 230);
 
-    public override float Measure(RenderContext ctx, float width) =>
-        ctx.Theme.Pad + Diameter(width, ctx.Theme.Pad) * 0.86f + 36 + ctx.Theme.Pad;
+    private static float DialHeight(float width, float pad) => pad + Diameter(width, pad) * 0.86f + 36;
+
+    /// <summary>A low–high range gets its own −/+ row; a single target has its buttons beside the name.</summary>
+    private static bool HasRangeRow(EntityState? s) =>
+        s is { IsAvailable: true } && s.State != "off" && s.GetNumber("temperature") is null
+        && s.GetNumber("target_temp_low") is not null && s.GetNumber("target_temp_high") is not null;
+
+    public override float Measure(RenderContext ctx, float width)
+    {
+        var state = ctx.State(Config.Str("entity"));
+        var rows = Features.Supported(Config, state).Count + (HasRangeRow(state) ? 1 : 0);
+        return DialHeight(width, ctx.Theme.Pad) + Features.Height(rows) + ctx.Theme.Pad - (rows > 0 ? Features.Gap : 0);
+    }
 
     public override void Draw(RenderContext ctx, SKRect rect)
     {
@@ -75,7 +86,8 @@ public sealed class ThermostatCard(JsonElement config) : Card(config)
         ctx.Arc(oval, 135, 270, t.Wash, Stroke);
 
         var name = nameOverride ?? state?.FriendlyName ?? entityId ?? "";
-        ctx.TextMiddle(name, cx, rect.Bottom - t.Pad - 18, 17, Weight.Medium, align: SKTextAlign.Center, maxWidth: rect.Width - 2 * t.Pad);
+        var nameY = rect.Top + DialHeight(rect.Width, t.Pad) - 18;
+        ctx.TextMiddle(name, cx, nameY, 17, Weight.Medium, align: SKTextAlign.Center, maxWidth: rect.Width - 2 * t.Pad - 100);
         if (state is null || !state.IsAvailable)
         {
             ctx.TextMiddle(state is null ? "not found" : "Unavailable", cx, cy, 22, Weight.Medium, t.Soft, SKTextAlign.Center);
@@ -122,5 +134,21 @@ public sealed class ThermostatCard(JsonElement config) : Card(config)
         ctx.TextMiddle(targetText, cx, cy + 4, size, Weight.Bold, align: SKTextAlign.Center, maxWidth: d * 0.7f);
         if (current is { } cur)
             ctx.TextMiddle($"Now {StateFormatter.Number(cur)}°", cx, cy + d * 0.2f, 16, Weight.Regular, t.Soft, SKTextAlign.Center);
+
+        // −/+ for the target: beside the name for a single target, a row of two pairs for a range.
+        if (!off && target is { } single)
+            Features.StepButtons(ctx, new SKRect(rect.Left + t.Pad, nameY - 20, rect.Right - t.Pad, nameY + 20), state, "temperature", single, t.Ink);
+        var y = rect.Top + DialHeight(rect.Width, t.Pad);
+        if (HasRangeRow(state))
+        {
+            Features.Draw(ctx, new SKRect(rect.Left + t.Pad, y, rect.Right - t.Pad, y + Features.RowHeight),
+                JsonDocument.Parse("""{"type":"target-temperature"}""").RootElement, state, inverted: false);
+            y += Features.RowHeight + Features.Gap;
+        }
+        foreach (var feature in Features.Supported(Config, state))
+        {
+            Features.Draw(ctx, new SKRect(rect.Left + t.Pad, y, rect.Right - t.Pad, y + Features.RowHeight), feature, state, inverted: false);
+            y += Features.RowHeight + Features.Gap;
+        }
     }
 }

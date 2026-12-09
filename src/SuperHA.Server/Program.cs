@@ -105,7 +105,8 @@ app.MapPost("/api/tap", async (TapRequest tap, CancellationToken ct) =>
     var page = result?.Page ?? 0;
     switch (hit?.Action)
     {
-        case TapAction.Toggle: await source.CallServiceAsync("homeassistant", "toggle", hit.EntityId, ct); break;
+        case TapAction.Toggle: await source.CallServiceAsync("homeassistant", "toggle", hit.EntityId, ct: ct); break;
+        case TapAction.Service when hit.Call is { } call: await source.CallServiceAsync(call.Domain, call.Service, call.EntityId, call.Data, ct); break;
         case TapAction.PageNext: page++; break;
         case TapAction.PagePrevious: page--; break;
     }

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using SkiaSharp;
 using SuperHA.Core.HomeAssistant;
 using SuperHA.Render.Layout;
 
@@ -17,6 +18,9 @@ public sealed record HistoryNeed(IReadOnlyList<string> Entities, double Hours) :
 /// <param name="Type">daily, hourly or twice_daily.</param>
 public sealed record ForecastNeed(string Entity, string Type) : DataNeed;
 
+/// <summary>A still from a camera entity.</summary>
+public sealed record CameraNeed(string Entity) : DataNeed;
+
 /// <summary>
 /// Data fetched ahead of a render (drawing is synchronous; fetching isn't): calendar events,
 /// history and forecasts. Anything missing here hasn't loaded yet; cards show that.
@@ -24,7 +28,8 @@ public sealed record ForecastNeed(string Entity, string Type) : DataNeed;
 public sealed class RenderData(
     IReadOnlyDictionary<string, IReadOnlyList<CalendarEvent>> calendars,
     IReadOnlyDictionary<string, IReadOnlyList<HistoryPoint>>? history = null,
-    IReadOnlyDictionary<string, IReadOnlyList<ForecastItem>>? forecasts = null)
+    IReadOnlyDictionary<string, IReadOnlyList<ForecastItem>>? forecasts = null,
+    IReadOnlyDictionary<string, CameraStill>? cameras = null)
 {
     public static readonly RenderData Empty = new(new Dictionary<string, IReadOnlyList<CalendarEvent>>());
 
@@ -43,9 +48,15 @@ public sealed class RenderData(
     public IReadOnlyList<HistoryPoint>? History(string entityId) =>
         history is not null && history.TryGetValue(entityId, out var points) ? points : null;
 
+    public CameraStill? Camera(string entityId) =>
+        cameras is not null && cameras.TryGetValue(entityId, out var still) ? still : null;
+
     public IReadOnlyList<ForecastItem>? Forecast(string entityId, string type) =>
         forecasts is not null && forecasts.TryGetValue(DataCache.ForecastKey(entityId, type), out var items) ? items : null;
 }
+
+/// <summary>A camera snapshot, already greyscale and scaled down, and when it was taken. Null image: the camera gave none.</summary>
+public sealed record CameraStill(SKImage? Image, DateTimeOffset Taken);
 
 /// <summary>
 /// Fetches and caches what the cards in a view need. Each kind of data has its own lifetime
@@ -55,11 +66,15 @@ public sealed class RenderData(
 public sealed class DataCache(IDashboardSource source)
 {
     private static readonly TimeSpan CalendarAge = TimeSpan.FromMinutes(10), HistoryAge = TimeSpan.FromMinutes(5),
-        ForecastAge = TimeSpan.FromMinutes(30);
+        ForecastAge = TimeSpan.FromMinutes(30), CameraAge = TimeSpan.FromMinutes(5);
+
+    /// <summary>Snapshots are scaled down to this width: plenty for the Manta, and cheap to keep in memory.</summary>
+    private const int CameraMaxWidth = 1200;
 
     private readonly ConcurrentDictionary<string, (DateTimeOffset Fetched, int Days, IReadOnlyList<CalendarEvent> Events)> _calendars = new();
     private readonly ConcurrentDictionary<string, (DateTimeOffset Fetched, double Hours, IReadOnlyList<HistoryPoint> Points)> _history = new();
     private readonly ConcurrentDictionary<string, (DateTimeOffset Fetched, IReadOnlyList<ForecastItem> Items)> _forecasts = new();
+    private readonly ConcurrentDictionary<string, CameraStill> _cameras = new();
 
     internal static string ForecastKey(string entity, string type) => entity + "|" + type;
 
@@ -84,7 +99,8 @@ public sealed class DataCache(IDashboardSource source)
         await Task.WhenAll(
             LoadCalendarsAsync(needs.OfType<CalendarNeed>().ToList(), now, ct),
             LoadHistoryAsync(needs.OfType<HistoryNeed>().ToList(), now, ct),
-            LoadForecastsAsync(needs.OfType<ForecastNeed>().Distinct().ToList(), now, ct)).ConfigureAwait(false);
+            LoadForecastsAsync(needs.OfType<ForecastNeed>().Distinct().ToList(), now, ct),
+            LoadCamerasAsync(needs.OfType<CameraNeed>().Select(n => n.Entity).Distinct().ToList(), now, ct)).ConfigureAwait(false);
 
         var calendarIds = needs.OfType<CalendarNeed>().SelectMany(n => n.Calendars).Distinct();
         var historyIds = needs.OfType<HistoryNeed>().SelectMany(n => n.Entities).Distinct();
@@ -92,7 +108,8 @@ public sealed class DataCache(IDashboardSource source)
         return new RenderData(
             calendarIds.Where(_calendars.ContainsKey).ToDictionary(id => id, id => _calendars[id].Events),
             historyIds.Where(_history.ContainsKey).ToDictionary(id => id, id => _history[id].Points),
-            forecastKeys.Where(_forecasts.ContainsKey).ToDictionary(k => k, k => _forecasts[k].Items));
+            forecastKeys.Where(_forecasts.ContainsKey).ToDictionary(k => k, k => _forecasts[k].Items),
+            needs.OfType<CameraNeed>().Select(n => n.Entity).Distinct().Where(_cameras.ContainsKey).ToDictionary(e => e, e => _cameras[e]));
     }
 
     private async Task LoadCalendarsAsync(List<CalendarNeed> needs, DateTimeOffset now, CancellationToken ct)
@@ -133,6 +150,40 @@ public sealed class DataCache(IDashboardSource source)
             await Guard(async () =>
                 _forecasts[key] = (now, await source.GetForecastAsync(need.Entity, need.Type, ct).ConfigureAwait(false))).ConfigureAwait(false);
         }
+    }
+
+    private async Task LoadCamerasAsync(List<string> cameras, DateTimeOffset now, CancellationToken ct)
+    {
+        foreach (var camera in cameras)
+        {
+            if (_cameras.TryGetValue(camera, out var still) && now - still.Taken <= CameraAge) continue;
+            try
+            {
+                var bytes = await source.GetCameraImageAsync(camera, ct).ConfigureAwait(false);
+                _cameras[camera] = new CameraStill(bytes is null ? null : ToGreyscale(bytes), now);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NotSupportedException)
+            {
+                // Keep the last still; a camera never loaded shows as loading.
+            }
+        }
+    }
+
+    /// <summary>Decodes, scales down and converts to 8-bit grey, the way the panel will show it anyway.</summary>
+    private static SKImage? ToGreyscale(byte[] bytes)
+    {
+        using var decoded = SKBitmap.Decode(bytes);
+        if (decoded is null) return null;
+        var scale = Math.Min(1f, (float)CameraMaxWidth / decoded.Width);
+        var info = new SKImageInfo(Math.Max(1, (int)(decoded.Width * scale)), Math.Max(1, (int)(decoded.Height * scale)), SKColorType.Gray8, SKAlphaType.Opaque);
+        using var grey = new SKBitmap(info);
+        using (var canvas = new SKCanvas(grey))
+        using (var paint = new SKPaint { IsAntialias = true })
+        using (var original = SKImage.FromBitmap(decoded))
+        {
+            canvas.DrawImage(original, info.Rect, new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
+        }
+        return SKImage.FromBitmap(grey);
     }
 
     /// <summary>A failed fetch keeps whatever was cached; something never loaded shows as loading.</summary>

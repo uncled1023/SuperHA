@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- **Controls.** Tiles show their `features`: `light-brightness` is a bar you tap at 10 %…100 %. Thermostats get − / + buttons for the target (two pairs for a low–high range) and their `climate-hvac-modes` feature as mode buttons. Every tap calls the matching HA service.
+- **Tile `state_content`** (`state`, `last_changed`, or any attribute such as `hvac_action`), and lights that are on show their brightness.
+- **Team Tracker** (`custom:teamtracker-card`): teams, kickoff time, venue and TV before the game; score, clock, count or down, and last play during; the result after.
+- **Camera snapshots** for `custom:webrtc-camera`, `picture-entity` and `picture-glance`: a greyscale still every 5 minutes, with the time it was taken. Picture-glance keeps its row of entity icons.
+- **Custom stacks and rows:** `custom:vertical-stack-in-card` (cards in one frame), `custom:multiple-entity-row` (extra labelled values on a row, as a row or a card) and `custom:banner-card`.
+- Cards in a sections row keep their own height instead of stretching to the tallest.
+
 ## 0.4.0
 
 - **Pages.** A view taller than the screen is split into pages instead of being cut off. Cards are never split, and section headings stay with their cards. On the tablet, swipe or tap the `‹ 1 / 3 ›` bar; the preview panel and dashboard toggle have page buttons too.

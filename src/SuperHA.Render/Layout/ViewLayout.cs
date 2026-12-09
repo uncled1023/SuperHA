@@ -162,10 +162,12 @@ public static class ViewLayout
 
             var start = placed.Count;
             var x = left;
-            foreach (var (card, cols, _) in r)
+            foreach (var (card, cols, cardHeight) in r)
             {
+                // Each card keeps its own height, top-aligned like HA's grid (a tile beside a taller
+                // tile-with-features isn't stretched); the row is as tall as its tallest card.
                 var w = cols * unit - gap;
-                placed.Add(new Placed(card, new SKRect(x, at, x + w, at + h)));
+                placed.Add(new Placed(card, new SKRect(x, at, x + w, at + cardHeight)));
                 x += cols * unit;
             }
             headingRow = r.All(c => c.Card is HeadingCard) ? (start, r.Count, h) : null;

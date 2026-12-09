@@ -11,10 +11,16 @@ public enum TapAction
     /// <summary>Board navigation, handled by the host itself; EntityId is empty.</summary>
     PagePrevious,
     PageNext,
+    /// <summary>Call <see cref="HitRegion.Call"/> (set brightness, temperature, mode...).</summary>
+    Service,
 }
 
+/// <summary>A service call a tap makes, e.g. <c>light.turn_on</c> with <c>{"brightness_pct": 60}</c>.</summary>
+public sealed record ServiceCall(string Domain, string Service, string EntityId, System.Text.Json.Nodes.JsonObject? Data = null);
+
 /// <summary>A tappable area, in device pixels, reported back to the tablet for touch handling.</summary>
-public sealed record HitRegion(SKRect Rect, string EntityId, TapAction Action);
+/// <param name="Call">For <see cref="TapAction.Service"/>: what to call.</param>
+public sealed record HitRegion(SKRect Rect, string EntityId, TapAction Action, ServiceCall? Call = null);
 
 /// <summary>
 /// Everything a card needs while drawing. The canvas is pre-scaled, so cards draw in layout units.
@@ -40,12 +46,18 @@ public sealed class RenderContext
     public DateTimeOffset Now { get; }
     public List<HitRegion> Hits { get; } = [];
 
+    /// <summary>Set while drawing inside a stack-in-card: cards skip their own border.</summary>
+    public bool Frameless { get; set; }
+
     /// <summary>Data fetched before the render (calendar events).</summary>
     public RenderData Data { get; init; } = RenderData.Empty;
 
     public EntityState? State(string? entityId) => entityId is null ? null : _states(entityId);
 
-    public void AddHit(SKRect unitsRect, string entityId, TapAction action)
+    /// <summary>A tap target that calls a service.</summary>
+    public void AddServiceHit(SKRect unitsRect, ServiceCall call) => AddHit(unitsRect, call.EntityId, TapAction.Service, call);
+
+    public void AddHit(SKRect unitsRect, string entityId, TapAction action, ServiceCall? call = null)
     {
         if (action == TapAction.None) return;
         // Units → device pixels, then cut to what's visible: cards clipped at the screen edge
@@ -53,7 +65,7 @@ public sealed class RenderContext
         var rect = Canvas.TotalMatrix.MapRect(unitsRect);
         if (!rect.IntersectsWith(Canvas.DeviceClipBounds)) return;
         rect.Intersect(Canvas.DeviceClipBounds);
-        Hits.Add(new HitRegion(rect, entityId, action));
+        Hits.Add(new HitRegion(rect, entityId, action, call));
     }
 
     // ---- Text ----
@@ -167,6 +179,11 @@ public sealed class RenderContext
     /// <summary>The standard card outline. HA's shadows mean nothing on e-ink; a thin rounded border does.</summary>
     public void CardFrame(SKRect rect)
     {
+        if (Frameless)
+        {
+            Fill(rect, Theme.Paper);
+            return;
+        }
         Fill(rect, Theme.Paper, Theme.Radius);
         Stroke(rect, Theme.Ink, Theme.Border, Theme.Radius);
     }

@@ -9,6 +9,9 @@ namespace SuperHA.Core.HomeAssistant;
 /// (a <c>get_states</c> result) and one or more <c>dashboard-*.json</c> Lovelace configs;
 /// <c>dashboard-default.json</c> is the default dashboard.
 /// </summary>
+[System.Text.Json.Serialization.JsonSerializable(typeof(double))]
+internal sealed partial class DemoJson : System.Text.Json.Serialization.JsonSerializerContext;
+
 public sealed class DemoSource(string folder) : IDashboardSource
 {
     public StateStore States { get; } = new();
@@ -45,11 +48,36 @@ public sealed class DemoSource(string folder) : IDashboardSource
         return doc.RootElement.Clone();
     }
 
-    /// <summary>Toggles in memory so taps can be tried out without HA.</summary>
-    public Task CallServiceAsync(string domain, string service, string entityId, CancellationToken ct = default)
+    /// <summary>Acts out a few services in memory (toggle, brightness, thermostat) so taps can be tried without HA.</summary>
+    public Task CallServiceAsync(string domain, string service, string entityId, System.Text.Json.Nodes.JsonObject? data = null,
+        CancellationToken ct = default)
     {
-        if (service == "toggle" && States.Get(entityId) is { } s && s.State is "on" or "off")
-            States.Set(s with { State = s.State == "on" ? "off" : "on", LastChanged = DateTimeOffset.Now });
+        if (States.Get(entityId) is not { } s) return Task.CompletedTask;
+        var attributes = new Dictionary<string, JsonElement>(s.Attributes);
+        var state = s.State;
+        void Set(string key, double value) => attributes[key] = JsonSerializer.SerializeToElement(value, DemoJson.Default.Double);
+        var brightness = data is null ? null : data["brightness_pct"];
+        var hvacMode = data is null ? null : data["hvac_mode"];
+        switch (service)
+        {
+            case "toggle" when state is "on" or "off":
+                state = state == "on" ? "off" : "on";
+                break;
+            case "turn_on" when brightness is { } pct:
+                state = "on";
+                Set("brightness", Math.Round(Number(pct) * 2.55));
+                break;
+            case "set_temperature":
+                foreach (var key in (string[])["temperature", "target_temp_low", "target_temp_high"])
+                    if (data is not null && data[key] is { } v) Set(key, Number(v));
+                break;
+            case "set_hvac_mode" when hvacMode is { } mode:
+                state = mode.GetValue<string>();
+                break;
+            default:
+                return Task.CompletedTask;
+        }
+        States.Set(s with { State = state, Attributes = attributes, LastChanged = DateTimeOffset.Now });
         return Task.CompletedTask;
     }
 
@@ -141,6 +169,10 @@ public sealed class DemoSource(string folder) : IDashboardSource
         return Task.FromResult<IReadOnlyList<ForecastItem>>(list);
     }
 
+    /// <summary>A JSON number of any CLR type (int or double), as double.</summary>
+    private static double Number(System.Text.Json.Nodes.JsonNode node) =>
+        double.Parse(node.ToJsonString(), CultureInfo.InvariantCulture);
+
     private static int StableHash(string s)
     {
         unchecked
@@ -149,6 +181,13 @@ public sealed class DemoSource(string folder) : IDashboardSource
             foreach (var c in s) h = h * 31 + c;
             return h;
         }
+    }
+
+    /// <summary>The demo folder's <c>camera.jpg</c>, for every camera.</summary>
+    public async Task<byte[]?> GetCameraImageAsync(string cameraEntity, CancellationToken ct = default)
+    {
+        var path = Path.Combine(folder, "camera.jpg");
+        return File.Exists(path) ? await File.ReadAllBytesAsync(path, ct) : null;
     }
 
     public Task<JsonElement> CommandAsync(System.Text.Json.Nodes.JsonObject command, CancellationToken ct = default) =>

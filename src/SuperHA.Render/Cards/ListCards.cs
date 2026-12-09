@@ -20,6 +20,7 @@ public sealed class EntitiesCard(JsonElement config) : Card(config)
     {
         "divider" => DividerHeight,
         "section" => SectionHeight,
+        "custom:multiple-entity-row" => MultipleEntityRowCard.Height,
         _ => RowHeight,
     };
 
@@ -47,6 +48,9 @@ public sealed class EntitiesCard(JsonElement config) : Card(config)
                     break;
                 case "section":
                     ctx.TextMiddle((row.Config.Str("label") ?? "").ToUpperInvariant(), left, y + h / 2 + 4, 14, Weight.Medium, t.Soft);
+                    break;
+                case "custom:multiple-entity-row":
+                    MultipleEntityRowCard.DrawRow(ctx, row.Config, left, right, y + h / 2);
                     break;
                 default:
                     DrawEntityRow(ctx, row, left, right, y + h / 2);

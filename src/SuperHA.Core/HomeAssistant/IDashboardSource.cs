@@ -25,7 +25,9 @@ public interface IDashboardSource : IAsyncDisposable
     /// <summary>The raw Lovelace config (<c>{"views": [...]}</c>) of a dashboard; null url_path is the default dashboard.</summary>
     Task<JsonElement> GetDashboardConfigAsync(string? urlPath, CancellationToken ct = default);
 
-    Task CallServiceAsync(string domain, string service, string entityId, CancellationToken ct = default);
+    /// <summary>Calls a service on one entity, with optional service data (e.g. <c>{"brightness_pct": 40}</c>).</summary>
+    Task CallServiceAsync(string domain, string service, string entityId, System.Text.Json.Nodes.JsonObject? data = null,
+        CancellationToken ct = default);
 
     /// <summary>Events of the given calendar entities between two times (<c>calendar.get_events</c>).</summary>
     Task<IReadOnlyList<CalendarEvent>> GetCalendarEventsAsync(IReadOnlyCollection<string> calendars, DateTimeOffset start,
@@ -37,6 +39,9 @@ public interface IDashboardSource : IAsyncDisposable
 
     /// <summary>A weather entity's forecast (<c>weather.get_forecasts</c>); <paramref name="type"/> is daily, hourly or twice_daily.</summary>
     Task<IReadOnlyList<ForecastItem>> GetForecastAsync(string weatherEntity, string type, CancellationToken ct = default);
+
+    /// <summary>A still image from a camera entity (<c>/api/camera_proxy</c>), or null if there isn't one.</summary>
+    Task<byte[]?> GetCameraImageAsync(string cameraEntity, CancellationToken ct = default);
 
     /// <summary>Any other WebSocket command (e.g. managing dashboard resources). Not available with demo data.</summary>
     Task<JsonElement> CommandAsync(System.Text.Json.Nodes.JsonObject command, CancellationToken ct = default);

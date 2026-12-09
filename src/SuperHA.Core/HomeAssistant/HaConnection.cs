@@ -147,8 +147,8 @@ public sealed class HaConnection : IDashboardSource
         }
     }
 
-    public Task CallServiceAsync(string domain, string service, string entityId, CancellationToken ct = default) =>
-        RequireClient().CallServiceAsync(domain, service, entityId, ct);
+    public Task CallServiceAsync(string domain, string service, string entityId, JsonObject? data = null, CancellationToken ct = default) =>
+        RequireClient().CallServiceAsync(domain, service, entityId, data, ct);
 
     public async Task<IReadOnlyList<CalendarEvent>> GetCalendarEventsAsync(IReadOnlyCollection<string> calendars,
         DateTimeOffset start, DateTimeOffset end, CancellationToken ct = default)
@@ -201,6 +201,32 @@ public sealed class HaConnection : IDashboardSource
         return result.TryGetProperty("response", out var response) ? ForecastItem.ParseResponse(response, weatherEntity) : [];
     }
 
+    private HttpClient? _http;
+
+    /// <summary>
+    /// Camera stills come over HTTP, not the WebSocket: <c>/api/camera_proxy/&lt;entity&gt;</c> on the
+    /// same host, with the same token (Supervisor: <c>http://supervisor/core/api/...</c>).
+    /// </summary>
+    public async Task<byte[]?> GetCameraImageAsync(string cameraEntity, CancellationToken ct = default)
+    {
+        var http = _http ??= new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        using var request = new HttpRequestMessage(HttpMethod.Get, ApiUri("camera_proxy/" + Uri.EscapeDataString(cameraEntity)));
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _token);
+        using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
+        return response.IsSuccessStatusCode ? await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false) : null;
+    }
+
+    /// <summary>The REST API next to the WebSocket: ws://host/api/websocket → http://host/api/…, ws://supervisor/core/websocket → http://supervisor/core/api/….</summary>
+    public Uri ApiUri(string relative)
+    {
+        var path = _webSocketUri.AbsolutePath;
+        var prefix = path.EndsWith("/api/websocket", StringComparison.Ordinal) ? path[..^"/websocket".Length]
+            : path.EndsWith("/websocket", StringComparison.Ordinal) ? path[..^"/websocket".Length] + "/api"
+            : "/api";
+        var scheme = _webSocketUri.Scheme == "wss" ? "https" : "http";
+        return new Uri($"{scheme}://{_webSocketUri.Authority}{prefix}/{relative}");
+    }
+
     public Task<JsonElement> CommandAsync(JsonObject command, CancellationToken ct = default) =>
         RequireClient().CommandAsync(command, ct);
 
@@ -219,6 +245,7 @@ public sealed class HaConnection : IDashboardSource
     {
         _life.Cancel();
         if (_client is { } c) await c.DisposeAsync().ConfigureAwait(false);
+        _http?.Dispose();
         _life.Dispose();
     }
 }
