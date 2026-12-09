@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+
+- **The tablet app has its own icon.** It used to have the .NET template's white-on-purple icon, which was blank in the Supernote's apps list. The new one is a black tablet outline with a house on its screen, sized like the Supernote's own icons.
+
 ## 0.10.0
 
 - **Screensaver, tested on a Nomad.** While the tablet is idle on its charger, it shows the live board instead of the sleep screen: taps work, and a long-press goes back to the Supernote. Settings has a new **Screensaver** section to turn it on, try it, and see how long the tablet waits first. Switching it from the app needs one permission, granted once over adb (the command is shown in Settings and in docs/screensaver.md).
