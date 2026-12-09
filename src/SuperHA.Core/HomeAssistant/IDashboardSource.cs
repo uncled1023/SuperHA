@@ -27,6 +27,17 @@ public interface IDashboardSource : IAsyncDisposable
 
     Task CallServiceAsync(string domain, string service, string entityId, CancellationToken ct = default);
 
+    /// <summary>Events of the given calendar entities between two times (<c>calendar.get_events</c>).</summary>
+    Task<IReadOnlyList<CalendarEvent>> GetCalendarEventsAsync(IReadOnlyCollection<string> calendars, DateTimeOffset start,
+        DateTimeOffset end, CancellationToken ct = default);
+
+    /// <summary>Recorded states of these entities between two times (<c>history/history_during_period</c>).</summary>
+    Task<IReadOnlyDictionary<string, List<HistoryPoint>>> GetHistoryAsync(IReadOnlyCollection<string> entityIds,
+        DateTimeOffset start, DateTimeOffset end, CancellationToken ct = default);
+
+    /// <summary>A weather entity's forecast (<c>weather.get_forecasts</c>); <paramref name="type"/> is daily, hourly or twice_daily.</summary>
+    Task<IReadOnlyList<ForecastItem>> GetForecastAsync(string weatherEntity, string type, CancellationToken ct = default);
+
     /// <summary>Any other WebSocket command (e.g. managing dashboard resources). Not available with demo data.</summary>
     Task<JsonElement> CommandAsync(System.Text.Json.Nodes.JsonObject command, CancellationToken ct = default);
 }

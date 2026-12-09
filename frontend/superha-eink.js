@@ -44,6 +44,9 @@
       this.loading = false;
       this.pending = false;
       this.status = "";
+      this.pageIndex = 0;          // page of the e-ink view being shown
+      this.pageCount = 1;
+      this.objectUrl = null;
       setInterval(() => this.tick(), 1000);
       setInterval(() => this.keepSession(), 60_000);
       this.tick();
@@ -94,6 +97,7 @@
       }
 
       const changed = !this.page || this.page.dashboard !== page.dashboard || this.page.view !== page.view;
+      if (changed) this.pageIndex = 0;
       this.page = page;
       this.ensurePanel();
       this.layout();
@@ -164,6 +168,11 @@
           #${PANEL_ID} select { font: inherit; color: inherit; background: var(--card-background-color, #fff);
             border: 1px solid var(--divider-color, #ccc); border-radius: 6px; padding: 4px 6px; }
           #${PANEL_ID} label { display: flex; align-items: center; gap: 5px; }
+          #${PANEL_ID} .pager { display: none; align-items: center; gap: 6px; }
+          #${PANEL_ID} .pager.shown { display: flex; }
+          #${PANEL_ID} .pager button { font: inherit; font-size: 16px; line-height: 1; width: 28px; height: 28px; border-radius: 6px;
+            cursor: pointer; color: inherit; background: var(--card-background-color, #fff); border: 1px solid var(--divider-color, #ccc); }
+          #${PANEL_ID} .pager button:disabled { opacity: .35; cursor: default; }
           #${PANEL_ID} .status { margin-left: auto; color: var(--secondary-text-color, #777); font-size: 12px; }
           #${PANEL_ID} .stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 16px; }
           #${PANEL_ID} .frame { background: #262626; padding: 12px; border-radius: 16px; box-shadow: 0 6px 24px rgba(0,0,0,.25);
@@ -176,6 +185,7 @@
           <select class="device"><option value="nomad">Nomad</option><option value="manta">Manta</option></select>
           <select class="orientation"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select>
           <label><input type="checkbox" class="greys"> 16 greys</label>
+          <span class="pager"><button type="button" class="prev" aria-label="Previous page">‹</button><span class="page"></span><button type="button" class="next" aria-label="Next page">›</button></span>
           <span class="status"></span>
         </div>
         <div class="stage"><div class="frame"><img alt="E-ink preview"></div></div>`;
@@ -184,14 +194,13 @@
       $("select.device").value = this.device;
       $("select.orientation").value = this.orientation;
       $("input.greys").checked = this.greys;
-      $("select.device").addEventListener("change", (e) => { this.device = e.target.value; store.set("device", this.device); this.refresh(); });
-      $("select.orientation").addEventListener("change", (e) => { this.orientation = e.target.value; store.set("orientation", this.orientation); this.refresh(); });
+      $("select.device").addEventListener("change", (e) => { this.device = e.target.value; store.set("device", this.device); this.pageIndex = 0; this.refresh(); });
+      $("select.orientation").addEventListener("change", (e) => { this.orientation = e.target.value; store.set("orientation", this.orientation); this.pageIndex = 0; this.refresh(); });
+      $("button.prev").addEventListener("click", () => this.turn(-1));
+      $("button.next").addEventListener("click", () => this.turn(+1));
       $("input.greys").addEventListener("change", (e) => { this.greys = e.target.checked; store.set("greys", this.greys ? "1" : "0"); this.refresh(); });
 
-      const img = $("img");
-      img.addEventListener("load", () => this.loaded(true));
-      img.addEventListener("error", () => this.loaded(false));
-      img.addEventListener("click", (e) => this.tap(e));
+      $("img").addEventListener("click", (e) => this.tap(e));
 
       document.body.append(panel);
       this.connect();
@@ -289,34 +298,61 @@
       });
     }
 
-    refresh() {
+    // Fetched rather than set as <img src> so the page number and count can be read from the headers.
+    async refresh() {
       const img = document.querySelector(`#${PANEL_ID} img`);
       if (!img || !this.ingress) return;
       if (this.loading) { this.pending = true; return; }
       this.loading = true;
-      img.hidden = false;
-      document.querySelector(`#${PANEL_ID} .message`)?.remove();
-      img.src = `${this.ingress}/render.png?${this.query()}&t=${Date.now()}`;
+      try {
+        const query = this.query();
+        query.set("page", this.pageIndex);
+        const r = await fetch(`${this.ingress}/render.png?${query}&t=${Date.now()}`);
+        if (!r.ok) throw new Error(r.statusText);
+        this.pageIndex = +(r.headers.get("X-SuperHA-Page") || 0);
+        this.pageCount = +(r.headers.get("X-SuperHA-Pages") || 1);
+        const url = URL.createObjectURL(await r.blob());
+        img.hidden = false;
+        document.querySelector(`#${PANEL_ID} .message`)?.remove();
+        img.src = url;
+        if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
+        this.objectUrl = url;
+        this.showPager();
+      } catch {
+        this.setStatus("Couldn't load the preview");
+      }
+      this.loading = false;
+      if (this.pending) { this.pending = false; this.refresh(); }
     }
 
-    loaded(ok) {
-      this.loading = false;
-      if (!ok) this.setStatus("Couldn't load the preview");
-      if (this.pending) { this.pending = false; this.refresh(); }
+    showPager() {
+      const pager = document.querySelector(`#${PANEL_ID} .pager`);
+      if (!pager) return;
+      pager.classList.toggle("shown", this.pageCount > 1);
+      pager.querySelector(".page").textContent = `${this.pageIndex + 1} / ${this.pageCount}`;
+      pager.querySelector(".prev").disabled = this.pageIndex <= 0;
+      pager.querySelector(".next").disabled = this.pageIndex >= this.pageCount - 1;
+    }
+
+    turn(delta) {
+      this.pageIndex = Math.max(0, Math.min(this.pageCount - 1, this.pageIndex + delta));
+      this.refresh();
     }
 
     async tap(e) {
       const img = e.currentTarget;
       const x = (e.offsetX * img.naturalWidth) / img.clientWidth;
       const y = (e.offsetY * img.naturalHeight) / img.clientHeight;
-      await fetch(`${this.ingress}/api/tap`, {
+      const r = await fetch(`${this.ingress}/api/tap`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           dashboard: this.page?.dashboard ?? "", view: this.page?.view ?? "",
-          device: this.device, orientation: this.orientation, x, y,
+          device: this.device, orientation: this.orientation, x, y, page: this.pageIndex,
         }),
       });
+      const result = await r.json().catch(() => ({}));
+      if (typeof result.page === "number" && result.page !== this.pageIndex) { this.pageIndex = result.page; this.refresh(); }
     }
 
     showMessage(text) {

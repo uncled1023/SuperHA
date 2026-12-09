@@ -21,6 +21,9 @@ internal sealed class BoardView : SKCanvasView
     private int _viewIndex;
     private string? _status;
     private (string Title, string Text)? _message = ("SuperHA", "Starting…");
+    private RenderData _data = RenderData.Empty;
+    private int _page;
+    private int _pageCount = 1;
 
     public event EventHandler<HitRegion>? Tapped;
     public event EventHandler? LongPressed;
@@ -30,8 +33,10 @@ internal sealed class BoardView : SKCanvasView
         _gestures = new GestureDetector(context, new Listener(this));
     }
 
-    public void ShowDashboard(Dashboard dashboard, int viewIndex, Func<string, EntityState?> states, string? status)
+    public void ShowDashboard(Dashboard dashboard, int viewIndex, Func<string, EntityState?> states, string? status, RenderData data)
     {
+        _data = data;
+        if (viewIndex != _viewIndex) _page = 0; // a different view starts on its first page
         _dashboard = dashboard;
         _viewIndex = viewIndex;
         _states = states;
@@ -69,8 +74,19 @@ internal sealed class BoardView : SKCanvasView
         }
 
         var result = DashboardRenderer.Render(e.Surface.Canvas, info.Width, info.Height, Scale, _dashboard,
-            new RenderOptions(_viewIndex, DateTimeOffset.Now, _status), _states);
+            new RenderOptions(_viewIndex, DateTimeOffset.Now, _status, Page: _page, Data: _data), _states);
         _hits = result.Hits;
+        _page = result.Page;
+        _pageCount = result.PageCount;
+    }
+
+    /// <summary>Next (+1) or previous (-1) page. Swipes and the pager's arrows both end up here.</summary>
+    private void TurnPage(int delta)
+    {
+        var page = Math.Clamp(_page + delta, 0, _pageCount - 1);
+        if (page == _page) return;
+        _page = page;
+        Invalidate();
     }
 
     public override bool OnTouchEvent(MotionEvent? e) => e is not null && _gestures.OnTouchEvent(e) || base.OnTouchEvent(e);
@@ -83,8 +99,26 @@ internal sealed class BoardView : SKCanvasView
         {
             // Later regions are drawn on top (e.g. a tile inside a grid), so they win.
             var hit = view._hits.LastOrDefault(h => h.Rect.Contains(e.GetX(), e.GetY()));
-            if (hit is null) return false;
-            view.Tapped?.Invoke(view, hit);
+            switch (hit?.Action)
+            {
+                case null: return false;
+                case TapAction.PageNext: view.TurnPage(+1); break;
+                case TapAction.PagePrevious: view.TurnPage(-1); break;
+                default: view.Tapped?.Invoke(view, hit); break;
+            }
+            return true;
+        }
+
+        /// <summary>Swipe up or left for the next page, down or right for the previous one.</summary>
+        public override bool OnFling(MotionEvent? e1, MotionEvent e2, float velocityX, float velocityY)
+        {
+            if (e1 is null) return false;
+            var dx = e2.GetX() - e1.GetX();
+            var dy = e2.GetY() - e1.GetY();
+            var minDistance = 60 * (view.Resources?.DisplayMetrics?.Density ?? 2);
+            if (Math.Max(Math.Abs(dx), Math.Abs(dy)) < minDistance) return false;
+            var forward = Math.Abs(dy) > Math.Abs(dx) ? dy < 0 : dx < 0;
+            view.TurnPage(forward ? +1 : -1);
             return true;
         }
 

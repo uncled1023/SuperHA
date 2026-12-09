@@ -3,7 +3,15 @@ using SuperHA.Core.HomeAssistant;
 
 namespace SuperHA.Render;
 
-public enum TapAction { None, Toggle }
+public enum TapAction
+{
+    None,
+    /// <summary>Toggle the entity (homeassistant.toggle).</summary>
+    Toggle,
+    /// <summary>Board navigation, handled by the host itself; EntityId is empty.</summary>
+    PagePrevious,
+    PageNext,
+}
 
 /// <summary>A tappable area, in device pixels, reported back to the tablet for touch handling.</summary>
 public sealed record HitRegion(SKRect Rect, string EntityId, TapAction Action);
@@ -31,6 +39,9 @@ public sealed class RenderContext
     public Theme Theme { get; }
     public DateTimeOffset Now { get; }
     public List<HitRegion> Hits { get; } = [];
+
+    /// <summary>Data fetched before the render (calendar events).</summary>
+    public RenderData Data { get; init; } = RenderData.Empty;
 
     public EntityState? State(string? entityId) => entityId is null ? null : _states(entityId);
 
@@ -145,11 +156,13 @@ public sealed class RenderContext
         _paint.StrokeWidth = width;
         _paint.StrokeCap = roundCaps ? SKStrokeCap.Round : SKStrokeCap.Butt;
         _paint.Color = color;
-        using var path = new SKPath();
-        path.AddArc(oval, startDeg, sweepDeg);
-        Canvas.DrawPath(path, _paint);
+        Canvas.DrawArc(oval, startDeg, sweepDeg, useCenter: false, _paint);
         _paint.StrokeCap = SKStrokeCap.Butt;
     }
+
+    /// <summary>Draws an <c>mdi:</c> icon centred on (cx, cy). False if there's no such icon (the caller draws a fallback).</summary>
+    public bool Icon(string? icon, float cx, float cy, float size, SKColor? color = null) =>
+        SuperHA.Render.Icons.Mdi.Draw(Canvas, icon, cx, cy, size, color ?? Theme.Ink);
 
     /// <summary>The standard card outline. HA's shadows mean nothing on e-ink; a thin rounded border does.</summary>
     public void CardFrame(SKRect rect)

@@ -17,10 +17,14 @@ public sealed record DeviceProfile(string Id, string Name, int Width, int Height
 }
 
 /// <param name="ViewIndex">Which view (tab) of the dashboard; clamped to what exists.</param>
+/// <param name="Page">Which page of the view, from 0; clamped to what exists.</param>
 /// <param name="Status">Shown small in the header, e.g. "Offline" when the link to HA is down.</param>
-public sealed record RenderOptions(int ViewIndex, DateTimeOffset Now, string? Status = null, bool ShowHeader = true);
+/// <param name="Data">Calendar events etc. fetched beforehand, e.g. with <see cref="CalendarCache"/>.</param>
+public sealed record RenderOptions(int ViewIndex, DateTimeOffset Now, string? Status = null, bool ShowHeader = true, int Page = 0,
+    RenderData? Data = null);
 
-public sealed record RenderResult(IReadOnlyList<HitRegion> Hits, bool Overflowed);
+/// <param name="Page">The page actually drawn (after clamping).</param>
+public sealed record RenderResult(IReadOnlyList<HitRegion> Hits, int Page = 0, int PageCount = 1);
 
 /// <summary>
 /// Entry point: draws one view of a dashboard onto a canvas of the given pixel size. The tablet
@@ -28,12 +32,12 @@ public sealed record RenderResult(IReadOnlyList<HitRegion> Hits, bool Overflowed
 /// </summary>
 public static class DashboardRenderer
 {
-    private const float HeaderHeight = 52;
+    private const float HeaderHeight = 52, PagerHeight = 52;
 
     public static RenderResult Render(SKCanvas canvas, int widthPx, int heightPx, float scale,
         Dashboard dashboard, RenderOptions options, Func<string, EntityState?> states)
     {
-        var ctx = Begin(canvas, scale, states, options.Now);
+        var ctx = Begin(canvas, scale, states, options.Now, options.Data);
         var area = new SKRect(0, 0, widthPx / scale, heightPx / scale);
 
         if (dashboard.Strategy is not null || dashboard.Views.Count == 0)
@@ -42,26 +46,33 @@ public static class DashboardRenderer
                 dashboard.Strategy is not null
                     ? "This dashboard is generated automatically by HA. Take control of it (or pick another dashboard) to use it here."
                     : "This dashboard has no views yet.");
-            return End(canvas, ctx, false);
+            return End(canvas, ctx);
         }
 
         var view = dashboard.Views[Math.Clamp(options.ViewIndex, 0, dashboard.Views.Count - 1)];
         var content = SKRect.Inflate(area, -ctx.Theme.Gap * 2, -ctx.Theme.Gap * 2);
-        if (options.ShowHeader)
-        {
-            DrawHeader(ctx, area, view.Title ?? dashboard.Title ?? "Home", options);
-            content.Top = HeaderHeight + ctx.Theme.Gap;
-        }
+        if (options.ShowHeader) content.Top = HeaderHeight + ctx.Theme.Gap * 2;
 
         if (view.Strategy is not null)
         {
+            if (options.ShowHeader) DrawHeader(ctx, area, view.Title ?? dashboard.Title ?? "Home", options, 0, 1);
             DrawMessage(ctx, content, "Nothing to show", "This view is generated automatically by HA, so there are no cards to draw.");
-            return End(canvas, ctx, false);
+            return End(canvas, ctx);
         }
 
-        var overflowed = ViewLayout.Draw(ctx, view, content);
-        if (overflowed) DrawOverflowMark(ctx, area);
-        return End(canvas, ctx, overflowed);
+        // Lay out for the full height first; if it takes more than one page, make room for the pager.
+        var arrangement = ViewLayout.Arrange(ctx, view, content.Width, content.Height);
+        if (arrangement.Pages > 1)
+        {
+            content.Bottom -= PagerHeight;
+            arrangement = ViewLayout.Arrange(ctx, view, content.Width, content.Height);
+        }
+
+        var page = Math.Clamp(options.Page, 0, arrangement.Pages - 1);
+        if (options.ShowHeader) DrawHeader(ctx, area, view.Title ?? dashboard.Title ?? "Home", options, page, arrangement.Pages);
+        ViewLayout.DrawPage(ctx, arrangement, content, page);
+        if (arrangement.Pages > 1) DrawPager(ctx, area, page, arrangement.Pages);
+        return End(canvas, ctx, page, arrangement.Pages);
     }
 
     /// <summary>Full-screen message, e.g. "Not set up yet" or a connection error.</summary>
@@ -95,29 +106,39 @@ public static class DashboardRenderer
         return data.ToArray();
     }
 
-    /// <summary>The Supernote shows 16 greys; anti-aliasing and soft greys get quantised the same way here.</summary>
+    /// <summary>
+    /// Approximates the Supernote panel: greys come out paler than on a monitor (a gamma of about
+    /// 0.6 matches photos of a Nomad), then snap to its 16 levels. So a grey that vanishes on the
+    /// tablet vanishes in the preview too.
+    /// </summary>
     public static void SnapToEinkGreys(SKBitmap gray8)
     {
+        Span<byte> map = stackalloc byte[256];
+        for (var v = 0; v < 256; v++)
+        {
+            var lifted = 255 * Math.Pow(v / 255.0, 0.6);
+            map[v] = (byte)((int)Math.Round(lifted / 17) * 17);
+        }
         var pixels = gray8.GetPixelSpan();
-        for (var i = 0; i < pixels.Length; i++)
-            pixels[i] = (byte)((pixels[i] + 8) / 17 * 17);
+        for (var i = 0; i < pixels.Length; i++) pixels[i] = map[pixels[i]];
     }
 
-    private static RenderContext Begin(SKCanvas canvas, float scale, Func<string, EntityState?> states, DateTimeOffset now)
+    private static RenderContext Begin(SKCanvas canvas, float scale, Func<string, EntityState?> states, DateTimeOffset now,
+        RenderData? data = null)
     {
         canvas.Clear(SKColors.White);
         canvas.Save();
         canvas.Scale(scale);
-        return new RenderContext(canvas, scale, states, now);
+        return new RenderContext(canvas, scale, states, now) { Data = data ?? RenderData.Empty };
     }
 
-    private static RenderResult End(SKCanvas canvas, RenderContext ctx, bool overflowed)
+    private static RenderResult End(SKCanvas canvas, RenderContext ctx, int page = 0, int pages = 1)
     {
         canvas.Restore();
-        return new RenderResult(ctx.Hits, overflowed);
+        return new RenderResult(ctx.Hits, page, pages);
     }
 
-    private static void DrawHeader(RenderContext ctx, SKRect area, string title, RenderOptions options)
+    private static void DrawHeader(RenderContext ctx, SKRect area, string title, RenderOptions options, int page, int pages)
     {
         var t = ctx.Theme;
         var left = area.Left + t.Gap * 2;
@@ -125,20 +146,48 @@ public static class DashboardRenderer
         var cy = HeaderHeight / 2 + 2;
         var clock = options.Now.ToString("HH:mm");
         ctx.TextMiddle(clock, right, cy, 24, Weight.Bold, align: SKTextAlign.Right);
-        var clockWidth = ctx.Measure(clock, 24, Weight.Bold);
+        var x = right - ctx.Measure(clock, 24, Weight.Bold) - 16;
         if (options.Status is { Length: > 0 } status)
-            ctx.TextMiddle(status, right - clockWidth - 16, cy, 14, Weight.Medium, t.Soft, SKTextAlign.Right, (right - left) * 0.4f);
-        ctx.TextMiddle(title, left, cy, 24, Weight.Bold, maxWidth: (right - left) * 0.55f);
+        {
+            ctx.TextMiddle(status, x, cy, 14, Weight.Medium, t.Soft, SKTextAlign.Right, (right - left) * 0.4f);
+            x -= Math.Min(ctx.Measure(status, 14, Weight.Medium), (right - left) * 0.4f) + 16;
+        }
+        ctx.TextMiddle(title, left, cy, 24, Weight.Bold, maxWidth: Math.Max(40, x - left - 8));
         ctx.Line(left, HeaderHeight, right, HeaderHeight, t.Ink, 2);
     }
 
-    private static void DrawOverflowMark(RenderContext ctx, SKRect area)
+    /// <summary>
+    /// "‹  2 / 3  ›" at the bottom: shows there's more, and its arrows are tap targets (swiping
+    /// works too). E-ink can't scroll smoothly, so views are read a page at a time.
+    /// </summary>
+    private static void DrawPager(RenderContext ctx, SKRect area, int page, int pages)
     {
-        const string text = "More below — this view is taller than the screen";
-        var w = ctx.Measure(text, 13, Weight.Medium) + 24;
-        var r = new SKRect(area.MidX - w / 2, area.Bottom - 30, area.MidX + w / 2, area.Bottom - 6);
-        ctx.Fill(r, ctx.Theme.Ink, 12);
-        ctx.TextMiddle(text, area.MidX, r.MidY, 13, Weight.Medium, ctx.Theme.Paper, SKTextAlign.Center);
+        var t = ctx.Theme;
+        const float ArrowWidth = 64, Height = 40;
+        var label = $"{page + 1} / {pages}";
+        var labelWidth = Math.Max(64, ctx.Measure(label, 17, Weight.Bold) + 16);
+        var width = labelWidth + ArrowWidth * 2;
+        var cy = area.Bottom - t.Gap * 2 - Height / 2;
+        var pill = new SKRect(area.MidX - width / 2, cy - Height / 2, area.MidX + width / 2, cy + Height / 2);
+        ctx.Fill(pill, t.Ink, Height / 2);
+
+        var prev = new SKRect(pill.Left, pill.Top, pill.Left + ArrowWidth, pill.Bottom);
+        var next = new SKRect(pill.Right - ArrowWidth, pill.Top, pill.Right, pill.Bottom);
+        DrawChevron(ctx, prev.MidX, cy, left: true, enabled: page > 0);
+        DrawChevron(ctx, next.MidX, cy, left: false, enabled: page < pages - 1);
+        ctx.TextMiddle(label, area.MidX, cy, 17, Weight.Bold, t.Paper, SKTextAlign.Center);
+
+        // Generous targets: a finger on e-ink is imprecise.
+        if (page > 0) ctx.AddHit(SKRect.Inflate(prev, 12, 12), "", TapAction.PagePrevious);
+        if (page < pages - 1) ctx.AddHit(SKRect.Inflate(next, 12, 12), "", TapAction.PageNext);
+    }
+
+    private static void DrawChevron(RenderContext ctx, float cx, float cy, bool left, bool enabled)
+    {
+        var color = enabled ? ctx.Theme.Paper : new SKColor(0x6A, 0x6A, 0x6A);
+        var d = left ? 1 : -1;
+        ctx.Line(cx + 4 * d, cy - 8, cx - 4 * d, cy, color, 3);
+        ctx.Line(cx - 4 * d, cy, cx + 4 * d, cy + 8, color, 3);
     }
 
     private static void DrawMessage(RenderContext ctx, SKRect area, string title, string message)

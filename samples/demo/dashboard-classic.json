@@ -34,6 +34,11 @@
           ]
         },
         {
+          "type": "weather-forecast",
+          "entity": "weather.home",
+          "forecast_type": "hourly"
+        },
+        {
           "type": "glance",
           "title": "Temperatures",
           "entities": [
@@ -41,6 +46,14 @@
             "sensor.bedroom_temperature",
             "sensor.outdoor_temperature"
           ]
+        },
+        {
+          "type": "calendar",
+          "title": "Family",
+          "entities": [
+            "calendar.family"
+          ],
+          "initial_view": "listWeek"
         },
         {
           "type": "thermostat",
@@ -105,12 +118,19 @@
           "title": "Power",
           "entities": [
             "sensor.house_power",
-            "sensor.solar_power"
+            "sensor.solar_power",
+            "binary_sensor.back_door",
+            "light.kitchen"
           ]
         },
         {
           "type": "custom:mini-graph-card",
-          "entity": "sensor.outdoor_temperature"
+          "entities": [
+            "sensor.outdoor_temperature",
+            "sensor.bedroom_temperature"
+          ],
+          "name": "Temperatures",
+          "hours_to_show": 24
         },
         {
           "type": "gauge",

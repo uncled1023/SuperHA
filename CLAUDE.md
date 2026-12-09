@@ -13,7 +13,7 @@ Home Assistant dashboards on a Supernote Nomad e-ink tablet, all in C# / .NET 10
 
 ## Commands
 - `./build.ps1`: all tests, then the APK in `artifacts/`. `-Install` adb-installs it, `-SkipTests` skips the tests. It finds JDK 17 itself, so an older Java first on PATH doesn't matter.
-- Release: bump `version` in `addon/superha/config.yaml` and the app version in `src/SuperHA/SuperHA.csproj`, add to `addon/superha/CHANGELOG.md`, commit, `git tag v<version>`, push with tags (HA builds the add-on from the tag). Then `./build.ps1` and attach the APK to the GitHub release as `SuperHA.apk`. Build the APK on the same machine each time, because updates must keep the same signing key (currently the .NET debug key).
+- Release: bump `version` in `addon/superha/config.yaml` and the app version in `src/SuperHA/SuperHA.csproj`, add to `addon/superha/CHANGELOG.md`, commit, `git tag v<version>`, push with tags (HA builds the add-on from the tag). Never push a `config.yaml` version bump without its tag: HA reads the version from `main` and offers an update it then can't build. Then `./build.ps1` and attach the APK to the GitHub release as `SuperHA.apk`. Build the APK on the same machine each time, because updates must keep the same signing key (currently the .NET debug key).
 - Local preview: `dotnet run --project src/SuperHA.Server --launch-profile demo` (http://localhost:5099), or the `superha-preview-demo` entry in `.claude/launch.json`. Set `HA_URL` and `HA_TOKEN` to use a real HA instead of the demo data.
 - After touching cards or layouts, run `dotnet test tests/SuperHA.Render.Tests` and look at the PNGs in `tests/SuperHA.Render.Tests/bin/Debug/net10.0/previews/`.
 - No CI: builds are local only, by the owner's choice. Don't add a GitHub Actions workflow.
@@ -24,5 +24,6 @@ Home Assistant dashboards on a Supernote Nomad e-ink tablet, all in C# / .NET 10
 - Cards draw in layout units (1 unit = 2 px on Supernote ≈ 1 CSS px). Keep HA's sizes and defaults where they exist (tile 56–64 units tall, 12-column section grid).
 - E-ink: black, white and `Theme` greys only. No animation. Colour meaning must be shown another way (fill, words, marks). Every redraw goes through a `ChangeThrottle`.
 - Unknown cards must degrade to `FallbackCard`, never throw or vanish.
+- Icons: `Icons/MaterialDesignIcons.ttf` plus `Icons/mdi-map.tsv` (name → codepoint), from `@mdi/font` 7.4.47. Update both together: regenerate the table from that release's `css/materialdesignicons.css`. Defaults live in `EntityIcons`; `IconTests.EveryDefaultIcon_ExistsInTheFont` guards them. Unknown icons fall back to the old dot, never a blank.
 - Give Android components explicit `Name = "io.github.uncled1023.superha.X"`.
 - The HA token is a full-control credential: never log it or put it in exceptions or URLs.

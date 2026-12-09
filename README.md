@@ -25,9 +25,9 @@ A **Home Assistant dashboard for the Supernote** Nomad (and Manta). When the tab
 
 ### Supported cards
 
-`entities`, `glance`, `tile`, `button`, `heading`, `markdown` (plain text; templates aren't evaluated), `entity`, `sensor` (value only for now), `gauge`, `thermostat`, `vertical-stack`, `horizontal-stack`, `grid`, `conditional`, and Mushroom entity/light/fan/cover/lock cards (drawn as tiles).
+`entities`, `glance`, `tile`, `button`, `heading`, `markdown` (plain text; templates aren't evaluated), `entity`, `sensor` (value only for now), `gauge`, `thermostat`, `calendar` (as an agenda of the next few days), `sensor` with `graph: line`, `history-graph`, `weather-forecast`, `vertical-stack`, `horizontal-stack`, `grid`, `conditional`, Mushroom entity/light/fan/cover/lock cards (drawn as tiles), the Atomic Calendar Revive, Calendar Card Pro and Week Planner calendar cards (drawn as the agenda), and `custom:mini-graph-card`.
 
-Views can be **sections**, **masonry**, **panel** or **sidebar**. The column count follows the screen width as HA's does, and `grid_options.columns` is respected in sections. Anything else falls back to an entity list labelled with its card type.
+Views can be **sections**, **masonry**, **panel** or **sidebar**. A view taller than the screen is split into pages, without cutting cards in half and keeping section headings with their cards. Swipe up or left for the next page, down or right for the previous one, or tap the arrows on the `‹ 1 / 3 ›` bar at the bottom. The column count follows the screen width as HA's does, and `grid_options.columns` is respected in sections. Anything else falls back to an entity list labelled with its card type.
 
 ## Repository layout
 
@@ -142,13 +142,18 @@ To try unreleased add-on changes, run the preview locally against your HA instea
 - [x] Run in a real HA OS install
 - [ ] Run on a real Nomad. Fix whatever that turns up.
 - [ ] Preview unsaved edits from the card editor
-- [ ] Icons (Material Design Icons, as HA uses)
-- [ ] History graphs for `sensor` / `history-graph`, plus `weather-forecast` and the energy cards
-- [ ] Pages: swipe between views, or split a view that's taller than the screen
+- [x] Icons (Material Design Icons, as HA uses)
+- [x] History graphs for `sensor`, `history-graph` and mini-graph-card, plus `weather-forecast`
+- [ ] Energy cards and `statistics-graph`
+- [x] Pages for views taller than the screen
+- [ ] Swipe between views (tabs) as well as pages
 - [ ] Thermostat and light controls (set temperature or brightness by tapping)
 - [ ] More custom cards (Mushroom templates, mini-graph-card)
 - [ ] Proper release signing; versioned add-on images
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The Figtree font is under the SIL Open Font License ([src/SuperHA.Render/Fonts/OFL-Figtree.txt](src/SuperHA.Render/Fonts/OFL-Figtree.txt)).
+MIT, see [LICENSE](LICENSE). Bundled third-party assets:
+
+- **Figtree** font: SIL Open Font License ([src/SuperHA.Render/Fonts/OFL-Figtree.txt](src/SuperHA.Render/Fonts/OFL-Figtree.txt)).
+- **Material Design Icons** 7.4.47 webfont by [Pictogrammers](https://pictogrammers.com): Apache 2.0 ([src/SuperHA.Render/Icons/LICENSE-MaterialDesignIcons.txt](src/SuperHA.Render/Icons/LICENSE-MaterialDesignIcons.txt)). `mdi-map.tsv` (icon name → glyph) is generated from the same release's `materialdesignicons.css`.

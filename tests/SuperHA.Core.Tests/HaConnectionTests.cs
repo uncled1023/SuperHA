@@ -89,6 +89,79 @@ public class HaConnectionTests
     }
 
     [Fact]
+    public async Task CalendarEvents_AreRequestedWithReturnResponse_AndParsed()
+    {
+        await using var ha = new FakeHomeAssistant();
+        ha.CalendarResponse = new JsonObject
+        {
+            ["calendar.family"] = new JsonObject
+            {
+                ["events"] = new JsonArray(
+                    new JsonObject { ["start"] = "2026-12-10", ["end"] = "2026-12-11", ["summary"] = "Birthday" },
+                    new JsonObject { ["start"] = "2026-12-08T18:30:00+00:00", ["end"] = "2026-12-08T19:30:00+00:00", ["summary"] = "Swim", ["location"] = "Pool" }),
+            },
+        };
+        await using var connection = new HaConnection(Ws(ha), ha.Token);
+        await connection.StartAsync();
+        await connection.WaitConnectedAsync(TimeSpan.FromSeconds(5));
+
+        var start = new DateTimeOffset(2026, 12, 8, 0, 0, 0, TimeSpan.Zero);
+        var events = await connection.GetCalendarEventsAsync(["calendar.family"], start, start.AddDays(7));
+
+        Assert.Equal(["Swim", "Birthday"], events.Select(e => e.Summary)); // sorted by start
+        Assert.Equal("Pool", events[0].Location);
+        Assert.False(events[0].AllDay);
+        Assert.True(events[1].AllDay);
+        Assert.Equal(new DateTime(2026, 12, 10), events[1].Start.LocalDateTime);
+
+        var call = ha.Received.Single(m => m["type"]!.GetValue<string>() == "call_service");
+        Assert.True(call["return_response"]!.GetValue<bool>());
+        Assert.Equal("get_events", call["service"]!.GetValue<string>());
+        Assert.Equal("calendar.family", call["target"]!["entity_id"]![0]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task History_And_Forecast_AreRequestedAndParsed()
+    {
+        await using var ha = new FakeHomeAssistant();
+        ha.History = new JsonObject
+        {
+            ["sensor.t"] = new JsonArray(
+                new JsonObject { ["s"] = "20.5", ["a"] = new JsonObject(), ["lu"] = 1765180800.25 },
+                new JsonObject { ["s"] = "21", ["lu"] = 1765184400 }),
+        };
+        ha.ForecastResponse = new JsonObject
+        {
+            ["weather.home"] = new JsonObject
+            {
+                ["forecast"] = new JsonArray(new JsonObject
+                {
+                    ["datetime"] = "2026-12-09T00:00:00+00:00", ["condition"] = "rainy", ["temperature"] = 7.5, ["templow"] = 2.0,
+                    ["precipitation_probability"] = 80,
+                }),
+            },
+        };
+        await using var connection = new HaConnection(Ws(ha), ha.Token);
+        await connection.StartAsync();
+        await connection.WaitConnectedAsync(TimeSpan.FromSeconds(5));
+
+        var now = DateTimeOffset.FromUnixTimeSeconds(1765188000);
+        var history = await connection.GetHistoryAsync(["sensor.t"], now.AddHours(-24), now);
+        Assert.Equal([20.5, 21.0], history["sensor.t"].Select(p => p.Value!.Value));
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1765180800250), history["sensor.t"][0].Time);
+
+        var request = ha.Received.Single(m => m["type"]!.GetValue<string>() == "history/history_during_period");
+        Assert.True(request["minimal_response"]!.GetValue<bool>());
+        Assert.Equal("sensor.t", request["entity_ids"]![0]!.GetValue<string>());
+
+        var forecast = Assert.Single(await connection.GetForecastAsync("weather.home", "daily"));
+        Assert.Equal(("rainy", 7.5, 2.0, 80.0), (forecast.Condition, forecast.Temperature, forecast.TemperatureLow, forecast.PrecipitationProbability));
+        var call = ha.Received.Single(m => m["domain"]?.GetValue<string>() == "weather");
+        Assert.Equal("daily", call["service_data"]!["type"]!.GetValue<string>());
+        Assert.True(call["return_response"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public async Task BadToken_ReportsRejection()
     {
         await using var ha = new FakeHomeAssistant();

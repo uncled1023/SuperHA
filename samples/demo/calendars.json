@@ -1,0 +1,11 @@
+[
+  {"calendar": "calendar.family", "summary": "School holidays", "day": -2, "end_day": 5},
+  {"calendar": "calendar.family", "summary": "Bins out: recycling", "day": 0, "start": "07:00", "end": "07:15"},
+  {"calendar": "calendar.work", "summary": "Design review", "day": 0, "start": "00:00", "end": "23:59", "location": "Room 4"},
+  {"calendar": "calendar.family", "summary": "Swimming lesson", "day": 0, "start": "18:30", "end": "19:15", "location": "Leisure centre"},
+  {"calendar": "calendar.work", "summary": "Team stand-up", "day": 1, "start": "09:30", "end": "09:45"},
+  {"calendar": "calendar.family", "summary": "Dentist", "day": 1, "start": "16:00", "end": "16:30"},
+  {"calendar": "calendar.family", "summary": "Grandma's birthday", "day": 2},
+  {"calendar": "calendar.work", "summary": "Quarterly planning", "day": 3, "start": "13:00", "end": "15:00", "location": "Main office"},
+  {"calendar": "calendar.family", "summary": "Football match", "day": 5, "start": "10:00", "end": "11:30"}
+]

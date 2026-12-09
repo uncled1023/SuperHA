@@ -10,47 +10,173 @@
         {
           "type": "grid",
           "cards": [
-            {"type": "heading", "heading": "Living room"},
-            {"type": "tile", "entity": "light.kitchen"},
-            {"type": "tile", "entity": "light.living_room"},
-            {"type": "tile", "entity": "sensor.living_room_temperature", "name": "Temperature"},
-            {"type": "tile", "entity": "sensor.living_room_humidity", "name": "Humidity"},
-            {"type": "tile", "entity": "media_player.living_room", "grid_options": {"columns": 12}},
-            {"type": "thermostat", "entity": "climate.living_room"}
+            {
+              "type": "heading",
+              "heading": "Living room"
+            },
+            {
+              "type": "tile",
+              "entity": "light.kitchen"
+            },
+            {
+              "type": "tile",
+              "entity": "light.living_room"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.living_room_temperature",
+              "name": "Temperature"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.living_room_humidity",
+              "name": "Humidity"
+            },
+            {
+              "type": "tile",
+              "entity": "media_player.living_room",
+              "grid_options": {
+                "columns": 12
+              }
+            },
+            {
+              "type": "thermostat",
+              "entity": "climate.living_room"
+            }
           ]
         },
         {
           "type": "grid",
           "cards": [
-            {"type": "heading", "heading": "Security"},
-            {"type": "tile", "entity": "lock.front_door"},
-            {"type": "tile", "entity": "binary_sensor.back_door"},
-            {"type": "tile", "entity": "cover.garage_door"},
-            {"type": "tile", "entity": "alarm_control_panel.home"},
-            {"type": "heading", "heading": "People", "heading_style": "subtitle"},
-            {"type": "tile", "entity": "person.alex"},
-            {"type": "tile", "entity": "person.sam"}
+            {
+              "type": "heading",
+              "heading": "Weather",
+              "icon": "mdi:weather-partly-cloudy"
+            },
+            {
+              "type": "weather-forecast",
+              "entity": "weather.home",
+              "forecast_type": "daily"
+            }
           ]
         },
         {
           "type": "grid",
           "cards": [
-            {"type": "heading", "heading": "Energy"},
-            {"type": "gauge", "entity": "sensor.home_battery", "name": "Battery"},
-            {"type": "entity", "entity": "sensor.house_power", "name": "Using now"},
-            {"type": "tile", "entity": "sensor.solar_power"},
-            {"type": "tile", "entity": "sensor.energy_today"},
-            {"type": "energy-distribution", "link_dashboard": true}
+            {
+              "type": "heading",
+              "heading": "Coming up"
+            },
+            {
+              "type": "custom:atomic-calendar-revive",
+              "entities": [
+                "calendar.family",
+                {
+                  "entity": "calendar.work"
+                }
+              ],
+              "maxDaysToShow": 5
+            }
           ]
         },
         {
           "type": "grid",
           "cards": [
-            {"type": "heading", "heading": "Quick switches"},
-            {"type": "button", "entity": "switch.coffee_machine", "name": "Coffee"},
-            {"type": "button", "entity": "light.hallway", "name": "Hallway"},
-            {"type": "button", "entity": "fan.bedroom", "name": "Fan"},
-            {"type": "button", "entity": "input_boolean.guest_mode", "name": "Guests"}
+            {
+              "type": "heading",
+              "heading": "Security"
+            },
+            {
+              "type": "tile",
+              "entity": "lock.front_door"
+            },
+            {
+              "type": "tile",
+              "entity": "binary_sensor.back_door"
+            },
+            {
+              "type": "tile",
+              "entity": "cover.garage_door"
+            },
+            {
+              "type": "tile",
+              "entity": "alarm_control_panel.home"
+            },
+            {
+              "type": "heading",
+              "heading": "People",
+              "heading_style": "subtitle"
+            },
+            {
+              "type": "tile",
+              "entity": "person.alex"
+            },
+            {
+              "type": "tile",
+              "entity": "person.sam"
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Energy"
+            },
+            {
+              "type": "gauge",
+              "entity": "sensor.home_battery",
+              "name": "Battery"
+            },
+            {
+              "type": "sensor",
+              "entity": "sensor.house_power",
+              "name": "Using now",
+              "graph": "line",
+              "hours_to_show": 12
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.solar_power"
+            },
+            {
+              "type": "tile",
+              "entity": "sensor.energy_today"
+            },
+            {
+              "type": "energy-distribution",
+              "link_dashboard": true
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Quick switches"
+            },
+            {
+              "type": "button",
+              "entity": "switch.coffee_machine",
+              "name": "Coffee"
+            },
+            {
+              "type": "button",
+              "entity": "light.hallway",
+              "name": "Hallway"
+            },
+            {
+              "type": "button",
+              "entity": "fan.bedroom",
+              "name": "Fan"
+            },
+            {
+              "type": "button",
+              "entity": "input_boolean.guest_mode",
+              "name": "Guests"
+            }
           ]
         }
       ]

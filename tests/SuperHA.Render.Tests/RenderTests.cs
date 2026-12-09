@@ -9,7 +9,8 @@ namespace SuperHA.Render.Tests;
 public class RenderTests
 {
     private static readonly string DemoDir = Path.Combine(AppContext.BaseDirectory, "demo");
-    private static readonly DateTimeOffset Now = new(2026, 12, 8, 14, 5, 0, TimeSpan.Zero);
+    // Demo calendar events are relative to the real today, so renders use the real clock.
+    private static readonly DateTimeOffset Now = DateTimeOffset.Now;
 
     private static async Task<(DemoSource Source, Dashboard Dashboard)> LoadAsync(string? urlPath)
     {
@@ -32,7 +33,8 @@ public class RenderTests
         var device = DeviceProfile.Find(deviceId);
         if (landscape) device = device.Landscape();
 
-        var (png, result) = DashboardRenderer.RenderPng(device, dashboard, new RenderOptions(0, Now, "Demo"), source.States.Get);
+        var data = await new DataCache(source).PrepareAsync(dashboard.Views[0], Now);
+        var (png, result) = DashboardRenderer.RenderPng(device, dashboard, new RenderOptions(0, Now, "Demo", Data: data), source.States.Get);
 
         using var decoded = SKBitmap.Decode(png);
         Assert.Equal(device.Width, decoded.Width);
@@ -42,18 +44,27 @@ public class RenderTests
 
         // Kept next to the test binaries so the output can be looked at by eye.
         var dir = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "previews"));
-        await File.WriteAllBytesAsync(Path.Combine(dir.FullName, $"{urlPath ?? "default"}-{deviceId}-{(landscape ? "landscape" : "portrait")}.png"), png);
+        var name = $"{urlPath ?? "default"}-{deviceId}-{(landscape ? "landscape" : "portrait")}";
+        await File.WriteAllBytesAsync(Path.Combine(dir.FullName, name + ".png"), png);
+        for (var page = 1; page < result.PageCount; page++)
+        {
+            var (more, _) = DashboardRenderer.RenderPng(device, dashboard, new RenderOptions(0, Now, "Demo", Page: page, Data: data), source.States.Get);
+            await File.WriteAllBytesAsync(Path.Combine(dir.FullName, $"{name}-page{page + 1}.png"), more);
+        }
     }
 
     [Fact]
     public async Task TogglesAreTappable_SensorsAreNot()
     {
         var (source, dashboard) = await LoadAsync(null);
-        var (_, result) = DashboardRenderer.RenderPng(DeviceProfile.Nomad, dashboard, new RenderOptions(0, Now), source.States.Get);
+        var first = DashboardRenderer.RenderPng(DeviceProfile.Nomad, dashboard, new RenderOptions(0, Now), source.States.Get).Result;
+        var hits = Enumerable.Range(0, first.PageCount)
+            .SelectMany(p => DashboardRenderer.RenderPng(DeviceProfile.Nomad, dashboard, new RenderOptions(0, Now, Page: p), source.States.Get).Result.Hits)
+            .ToList();
 
-        Assert.Contains(result.Hits, h => h.EntityId == "light.kitchen" && h.Action == TapAction.Toggle);
-        Assert.Contains(result.Hits, h => h.EntityId == "switch.coffee_machine");
-        Assert.DoesNotContain(result.Hits, h => h.EntityId == "sensor.living_room_temperature");
+        Assert.Contains(hits, h => h.EntityId == "light.kitchen" && h.Action == TapAction.Toggle);
+        Assert.Contains(hits, h => h.EntityId == "switch.coffee_machine");
+        Assert.DoesNotContain(hits, h => h.EntityId == "sensor.living_room_temperature");
     }
 
     [Fact]
@@ -119,6 +130,138 @@ public class RenderTests
         Assert.Equal(expected, dashboard.FindView(segment));
     }
 
+    [Theory]
+    [InlineData(0, 100, 0)]      // fits on page 1
+    [InlineData(450, 100, 500)]  // would cross the break: next page
+    [InlineData(500, 100, 500)]  // already at the top of page 2
+    [InlineData(450, 700, 450)]  // taller than a page: stays, gets split
+    public void Fit_MovesBlocksOffPageBreaks(float y, float h, float expected) =>
+        Assert.Equal(expected, ViewLayout.Fit(y, h, 500));
+
+    [Theory]
+    [InlineData(null, 320)]
+    [InlineData(null, 500)]
+    [InlineData("classic", 400)]
+    [InlineData("classic", 700)]
+    public async Task Arrange_NeverSplitsACardThatFitsOnAPage(string? urlPath, float pageHeight)
+    {
+        var (source, dashboard) = await LoadAsync(urlPath);
+        using var bitmap = new SKBitmap(10, 10);
+        using var canvas = new SKCanvas(bitmap);
+        var ctx = new RenderContext(canvas, 1, source.States.Get, Now);
+
+        var arrangement = ViewLayout.Arrange(ctx, dashboard.Views[0], 686, pageHeight);
+
+        Assert.True(arrangement.Pages > 1);
+        foreach (var (card, rect) in arrangement.Cards.Where(p => p.Rect.Height <= pageHeight))
+            Assert.Equal(Math.Floor(rect.Top / pageHeight + 0.0001), Math.Floor((rect.Bottom - 0.5) / pageHeight));
+
+        // A section heading is never stranded at the bottom of a page.
+        var cards = arrangement.Cards;
+        for (var i = 0; i + 1 < cards.Count; i++)
+        {
+            if (cards[i].Card is not HeadingCard || cards[i + 1].Card is HeadingCard) continue;
+            if (Math.Abs(cards[i + 1].Rect.Left - cards[i].Rect.Left) > 1 || cards[i + 1].Rect.Top < cards[i].Rect.Top) continue;
+            Assert.Equal(Math.Floor(cards[i].Rect.Top / pageHeight + 0.0001), Math.Floor(cards[i + 1].Rect.Top / pageHeight + 0.0001));
+        }
+    }
+
+    [Fact]
+    public async Task LongView_IsPaged_WithPageArrows()
+    {
+        var (source, dashboard) = await LoadAsync("classic");
+        var first = DashboardRenderer.RenderPng(DeviceProfile.Nomad, dashboard, new RenderOptions(0, Now), source.States.Get).Result;
+        Assert.True(first.PageCount > 1);
+        Assert.Equal(0, first.Page);
+        Assert.Contains(first.Hits, h => h.Action == TapAction.PageNext);
+        Assert.DoesNotContain(first.Hits, h => h.Action == TapAction.PagePrevious);
+
+        var (png, last) = DashboardRenderer.RenderPng(DeviceProfile.Nomad, dashboard, new RenderOptions(0, Now, Page: 99), source.States.Get);
+        Assert.Equal(first.PageCount - 1, last.Page); // clamped
+        Assert.Contains(last.Hits, h => h.Action == TapAction.PagePrevious);
+        Assert.DoesNotContain(last.Hits, h => h.Action == TapAction.PageNext);
+
+        var dir = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "previews"));
+        await File.WriteAllBytesAsync(Path.Combine(dir.FullName, "classic-nomad-portrait-lastpage.png"), png);
+    }
+
+    [Fact]
+    public async Task CalendarCards_AreAgendas_FedByTheCache()
+    {
+        var (source, dashboard) = await LoadAsync(null);
+        var view = dashboard.Views[0];
+        var agenda = Assert.Single(view.AllCards().OfType<AgendaCard>());
+        Assert.Equal(["calendar.family", "calendar.work"], agenda.Calendar!.Calendars);
+        Assert.Equal(5, agenda.Calendar.Days);
+
+        var data = await new DataCache(source).PrepareAsync(view, Now);
+        var events = data.Events(agenda.Calendar.Calendars)!;
+        Assert.Contains(events, e => e.Summary == "Swimming lesson");
+        Assert.DoesNotContain(events, e => e.Summary == "Football match" && e.Start > Now.AddDays(6));
+
+        using var bitmap = new SKBitmap(10, 10);
+        using var canvas = new SKCanvas(bitmap);
+        var loading = new RenderContext(canvas, 1, source.States.Get, Now).Measure(agenda, 400);
+        var loaded = new RenderContext(canvas, 1, source.States.Get, Now) { Data = data }.Measure(agenda, 400);
+        Assert.True(loaded > loading * 3, "the agenda grows once events arrive");
+    }
+
+    [Theory]
+    [InlineData("""{"type":"calendar","entities":["calendar.a"]}""")]
+    [InlineData("""{"type":"custom:atomic-calendar-revive","entities":[{"entity":"calendar.a"}],"maxDaysToShow":3}""")]
+    [InlineData("""{"type":"custom:calendar-card-pro","entities":["calendar.a"],"days_to_show":3}""")]
+    [InlineData("""{"type":"custom:week-planner-card","calendars":[{"entity":"calendar.a"}],"days":3}""")]
+    public void CalendarCardTypes_MapToAgenda(string json)
+    {
+        var card = Assert.IsType<AgendaCard>(CardFactory.Create(Json(json)));
+        Assert.Equal(["calendar.a"], card.Calendar!.Calendars);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"sensor","entity":"sensor.a","graph":"line","hours_to_show":6}""", typeof(EntityCard), 6)]
+    [InlineData("""{"type":"history-graph","entities":["sensor.a",{"entity":"binary_sensor.b"}]}""", typeof(HistoryGraphCard), 24)]
+    [InlineData("""{"type":"custom:mini-graph-card","entities":["sensor.a"],"hours_to_show":48}""", typeof(MiniGraphCard), 48)]
+    public void GraphCards_AskForHistory(string json, Type type, double hours)
+    {
+        var card = CardFactory.Create(Json(json));
+        Assert.IsType(type, card);
+        var need = Assert.IsType<HistoryNeed>(Assert.Single(card.Needs));
+        Assert.Equal(hours, need.Hours);
+        Assert.Contains("sensor.a", need.Entities);
+    }
+
+    [Fact]
+    public void SensorCard_WithoutGraph_NeedsNothing() =>
+        Assert.Empty(CardFactory.Create(Json("""{"type":"sensor","entity":"sensor.a"}""")).Needs);
+
+    [Fact]
+    public void WeatherCard_AsksForItsForecastType()
+    {
+        var card = Assert.IsType<WeatherForecastCard>(CardFactory.Create(Json("""{"type":"weather-forecast","entity":"weather.home","forecast_type":"hourly"}""")));
+        Assert.Equal(new ForecastNeed("weather.home", "hourly"), Assert.Single(card.Needs));
+        Assert.Empty(CardFactory.Create(Json("""{"type":"weather-forecast","entity":"weather.home","show_forecast":false}""")).Needs);
+    }
+
+    [Fact]
+    public async Task DataCache_LoadsHistoryAndForecasts_ForTheView()
+    {
+        var (source, dashboard) = await LoadAsync("classic");
+        var data = await new DataCache(source).PrepareAsync(dashboard.Views[0], Now);
+
+        Assert.NotEmpty(data.History("sensor.house_power")!);
+        Assert.NotEmpty(data.History("binary_sensor.back_door")!);
+        Assert.Equal(24, data.Forecast("weather.home", "hourly")!.Count);
+        Assert.Null(data.Forecast("weather.home", "daily")); // nobody asked for it
+    }
+
+    [Fact]
+    public void ConditionNames_ReadNaturally()
+    {
+        Assert.Equal("Partly cloudy", WeatherForecastCard.Condition("partlycloudy"));
+        Assert.Equal("Clear", WeatherForecastCard.Condition("clear-night"));
+        Assert.Equal("Rainy", WeatherForecastCard.Condition("rainy"));
+    }
+
     [Fact]
     public void EinkSnap_LeavesSixteenLevels()
     {
@@ -128,4 +271,9 @@ public class RenderTests
         DashboardRenderer.SnapToEinkGreys(bitmap);
         Assert.Equal(16, bitmap.GetPixelSpan().ToArray().Distinct().Count());
     }
+}
+
+internal static class TestExtensions
+{
+    public static float Measure(this RenderContext ctx, Card card, float width) => card.Measure(ctx, width);
 }

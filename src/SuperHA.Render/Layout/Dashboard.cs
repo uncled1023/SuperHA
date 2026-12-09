@@ -44,6 +44,18 @@ public sealed class View
     public IReadOnlyList<Section> Sections { get; private init; } = [];
     public string? Strategy { get; private init; }
 
+    /// <summary>Every card in the view, including those inside stacks, grids and sections.</summary>
+    public IEnumerable<Card> AllCards()
+    {
+        var stack = new Stack<Card>(Cards.Concat(Sections.SelectMany(s => s.Cards)).Reverse());
+        while (stack.Count > 0)
+        {
+            var card = stack.Pop();
+            yield return card;
+            foreach (var child in card.Children.Reverse()) stack.Push(child);
+        }
+    }
+
     public static View Parse(JsonElement v)
     {
         var type = v.Str("type") switch

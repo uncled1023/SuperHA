@@ -10,6 +10,8 @@ public sealed class VerticalStackCard(JsonElement config) : Card(config)
 {
     private readonly List<Card> _cards = CardFactory.CreateAll(config.Arr("cards"));
 
+    public override IEnumerable<Card> Children => _cards;
+
     public override float Measure(RenderContext ctx, float width)
     {
         var heights = _cards.Select(c => c.Measure(ctx, width)).Where(h => h > 0).ToList();
@@ -34,6 +36,8 @@ public sealed class HorizontalStackCard(JsonElement config) : Card(config)
 {
     private readonly List<Card> _cards = CardFactory.CreateAll(config.Arr("cards"));
 
+    public override IEnumerable<Card> Children => _cards;
+
     private float ChildWidth(RenderContext ctx, float width) =>
         (width - Math.Max(0, _cards.Count - 1) * ctx.Theme.Gap) / Math.Max(1, _cards.Count);
 
@@ -56,6 +60,8 @@ public sealed class GridCard(JsonElement config) : Card(config)
 {
     private const float TitleHeight = 40;
     private readonly List<Card> _cards = CardFactory.CreateAll(config.Arr("cards"));
+
+    public override IEnumerable<Card> Children => _cards;
 
     private int Columns => (int)Math.Clamp(Config.Num("columns") ?? 3, 1, 12);
     private bool Square => Config.Bool("square") ?? true;
@@ -102,6 +108,8 @@ public sealed class GridCard(JsonElement config) : Card(config)
 public sealed class ConditionalCard(JsonElement config) : Card(config)
 {
     private readonly Card _card = CardFactory.Create(config.Obj("card"));
+
+    public override IEnumerable<Card> Children => [_card];
 
     public override int DefaultGridColumns => _card.GridColumns;
 

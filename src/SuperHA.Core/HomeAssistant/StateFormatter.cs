@@ -42,9 +42,12 @@ public static class StateFormatter
         };
     }
 
-    public static string Number(double number) =>
-        Math.Abs(number) >= 100 ? number.ToString("0", CultureInfo.CurrentCulture)
-                                : number.ToString("0.#", CultureInfo.CurrentCulture);
+    public static string Number(double number)
+    {
+        if (Math.Abs(number) < 0.05) number = 0; // never "-0"
+        return Math.Abs(number) >= 100 ? number.ToString("0", CultureInfo.CurrentCulture)
+                                       : number.ToString("0.#", CultureInfo.CurrentCulture);
+    }
 
     public static string Titleize(string raw) =>
         CultureInfo.CurrentCulture.TextInfo.ToTitleCase(raw.Replace('_', ' '));

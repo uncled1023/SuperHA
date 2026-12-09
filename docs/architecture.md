@@ -40,6 +40,16 @@ What can still differ is anti-aliasing between Skia's Linux and Android builds, 
    - Content taller than the screen is clipped and marked "More below". Paging is on the roadmap.
 4. Each card has `Measure(width) → height` and `Draw(rect)`. Cards report tap targets (`HitRegion`, in device pixels, clipped to the screen) for toggleable entities. `tap_action` is respected (`toggle`, `none`).
 
+## Data beyond states
+
+Drawing is synchronous, but some cards need data that has to be fetched first. A card declares it in `Card.Needs` (a `CalendarNeed`, `HistoryNeed` or `ForecastNeed`), and the host collects the needs of every card in the view, including those inside stacks and grids (`View.AllCards()`). `DataCache.PrepareAsync` fetches them, and the result goes into `RenderOptions.Data`.
+
+| Need | Source | Cached for |
+|---|---|---|
+| Calendar events | `calendar.get_events` (`call_service` with `return_response`) | 10 min, or until that calendar entity changes state (it does as events start and end) |
+| History | `history/history_during_period` (minimal response, no attributes) | 5 min; graphs add the live state at "now" themselves |
+| Forecast | `weather.get_forecasts` (`call_service` with `return_response`) | 30 min, or until the weather entity changes |
+
 ## E-ink rules the cards follow
 
 - Black, white and a few greys only (`Theme.Ink / Soft / Rule / Wash`). No shadows, gradients or animation.

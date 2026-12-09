@@ -19,6 +19,12 @@ public abstract class Card(JsonElement config)
 
     public abstract void Draw(RenderContext ctx, SKRect rect);
 
+    /// <summary>Cards inside this one (stacks, grids, conditional), so data needs can be found anywhere.</summary>
+    public virtual IEnumerable<Card> Children => [];
+
+    /// <summary>Data this card wants fetched before drawing (calendar events, history, forecasts).</summary>
+    public virtual IEnumerable<DataNeed> Needs => [];
+
     /// <summary>Default width in a sections view's 12-column grid, used when the card has no grid_options.</summary>
     public virtual int DefaultGridColumns => 12;
 
@@ -88,6 +94,11 @@ public static class CardFactory
                 "horizontal-stack" => new HorizontalStackCard(config),
                 "grid" => new GridCard(config),
                 "conditional" => new ConditionalCard(config),
+                "history-graph" => new HistoryGraphCard(config),
+                "custom:mini-graph-card" => new MiniGraphCard(config),
+                "weather-forecast" => new WeatherForecastCard(config),
+                "calendar" or "custom:atomic-calendar-revive" or "custom:calendar-card-pro" or "custom:week-planner-card"
+                    => new AgendaCard(config),
                 // Popular custom cards that are tiles in all but looks.
                 "custom:mushroom-entity-card" or "custom:mushroom-light-card" or "custom:mushroom-fan-card"
                     or "custom:mushroom-cover-card" or "custom:mushroom-lock-card" => new TileCard(config),

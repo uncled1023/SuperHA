@@ -14,6 +14,10 @@
   <ItemGroup>
     <EmbeddedResource Include="Fonts\*.ttf" LogicalName="SuperHA.Render.Fonts.%(Filename)%(Extension)" />
     <None Include="Fonts\OFL-*.txt" />
+    <!-- Material Design Icons (Apache 2.0, see Icons/LICENSE-MaterialDesignIcons.txt) and its name table. -->
+    <EmbeddedResource Include="Icons\MaterialDesignIcons.ttf" LogicalName="SuperHA.Render.Icons.MaterialDesignIcons.ttf" />
+    <EmbeddedResource Include="Icons\mdi-map.tsv" LogicalName="SuperHA.Render.Icons.mdi-map.tsv" />
+    <None Include="Icons\LICENSE-MaterialDesignIcons.txt" />
   </ItemGroup>
 
   <ItemGroup>

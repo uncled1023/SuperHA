@@ -1,6 +1,7 @@
 using System.Text.Json;
 using SkiaSharp;
 using SuperHA.Core.HomeAssistant;
+using SuperHA.Render.Icons;
 
 namespace SuperHA.Render.Cards;
 
@@ -86,7 +87,8 @@ public sealed class EntitiesCard(JsonElement config) : Card(config)
             ctx.TextMiddle(value, right, cy, 17, Weight.Medium, align: SKTextAlign.Right, maxWidth: (right - left) * 0.5f);
         }
 
-        ctx.StateDot(left + 9, cy, 9, StateFormatter.IsActive(state), state.IsAvailable);
+        if (!ctx.Icon(EntityIcons.For(state, row.Config.Str("icon")), left + 11, cy, 24, state.IsAvailable ? ctx.Theme.Ink : ctx.Theme.Rule))
+            ctx.StateDot(left + 9, cy, 9, StateFormatter.IsActive(state), state.IsAvailable);
         ctx.TextMiddle(name, left + 30, cy, 17, maxWidth: right - left - 30 - valueWidth - 12);
         ctx.AddHit(new SKRect(left, cy - RowHeight / 2, right, cy + RowHeight / 2), state.EntityId, ResolveTap(row.Config, state));
     }
@@ -141,7 +143,9 @@ public sealed class GlanceCard(JsonElement config) : Card(config)
             var cy = top + (i / Columns) * CellHeight;
             var active = state is not null && StateFormatter.IsActive(state);
 
-            ctx.StateDot(cx, cy + 12, 8, active, state?.IsAvailable ?? false);
+            var icon = (Config.Bool("show_icon") ?? true) ? EntityIcons.For(state, item.Config.Str("icon")) : null;
+            if (!ctx.Icon(icon, cx, cy + 12, 24, state?.IsAvailable ?? false ? ctx.Theme.Ink : ctx.Theme.Rule))
+                ctx.StateDot(cx, cy + 12, 8, active, state?.IsAvailable ?? false);
             if (showName)
                 ctx.TextMiddle(item.DisplayName(state), cx, cy + 36, 14, Weight.Regular, t.Soft, SKTextAlign.Center, cellWidth - 8);
             if (showState)

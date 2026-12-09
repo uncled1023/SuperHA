@@ -150,6 +150,57 @@ public sealed class HaConnection : IDashboardSource
     public Task CallServiceAsync(string domain, string service, string entityId, CancellationToken ct = default) =>
         RequireClient().CallServiceAsync(domain, service, entityId, ct);
 
+    public async Task<IReadOnlyList<CalendarEvent>> GetCalendarEventsAsync(IReadOnlyCollection<string> calendars,
+        DateTimeOffset start, DateTimeOffset end, CancellationToken ct = default)
+    {
+        if (calendars.Count == 0) return [];
+        var result = await RequireClient().CommandAsync(new JsonObject
+        {
+            ["type"] = "call_service",
+            ["domain"] = "calendar",
+            ["service"] = "get_events",
+            ["target"] = new JsonObject { ["entity_id"] = new JsonArray(calendars.Select(c => (JsonNode)JsonValue.Create(c)!).ToArray()) },
+            ["service_data"] = new JsonObject
+            {
+                ["start_date_time"] = start.ToString("yyyy-MM-ddTHH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture),
+                ["end_date_time"] = end.ToString("yyyy-MM-ddTHH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture),
+            },
+            ["return_response"] = true,
+        }, ct).ConfigureAwait(false);
+        return result.TryGetProperty("response", out var response) ? CalendarEvent.ParseResponse(response) : [];
+    }
+
+    public async Task<IReadOnlyDictionary<string, List<HistoryPoint>>> GetHistoryAsync(IReadOnlyCollection<string> entityIds,
+        DateTimeOffset start, DateTimeOffset end, CancellationToken ct = default)
+    {
+        if (entityIds.Count == 0) return new Dictionary<string, List<HistoryPoint>>();
+        var result = await RequireClient().CommandAsync(new JsonObject
+        {
+            ["type"] = "history/history_during_period",
+            ["start_time"] = start.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture),
+            ["end_time"] = end.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture),
+            ["entity_ids"] = new JsonArray(entityIds.Select(id => (JsonNode)JsonValue.Create(id)!).ToArray()),
+            ["minimal_response"] = true,
+            ["no_attributes"] = true,
+            ["significant_changes_only"] = false,
+        }, ct).ConfigureAwait(false);
+        return HistoryPoint.ParseHistory(result);
+    }
+
+    public async Task<IReadOnlyList<ForecastItem>> GetForecastAsync(string weatherEntity, string type, CancellationToken ct = default)
+    {
+        var result = await RequireClient().CommandAsync(new JsonObject
+        {
+            ["type"] = "call_service",
+            ["domain"] = "weather",
+            ["service"] = "get_forecasts",
+            ["target"] = new JsonObject { ["entity_id"] = weatherEntity },
+            ["service_data"] = new JsonObject { ["type"] = type },
+            ["return_response"] = true,
+        }, ct).ConfigureAwait(false);
+        return result.TryGetProperty("response", out var response) ? ForecastItem.ParseResponse(response, weatherEntity) : [];
+    }
+
     public Task<JsonElement> CommandAsync(JsonObject command, CancellationToken ct = default) =>
         RequireClient().CommandAsync(command, ct);
 

@@ -35,6 +35,15 @@ internal sealed class FakeHomeAssistant : IAsyncDisposable
     public Dictionary<string, JsonNode> Dashboards { get; } = new();
     public ConcurrentQueue<JsonObject> Received { get; } = new();
 
+    /// <summary>The result of <c>history/history_during_period</c>.</summary>
+    public JsonObject History { get; set; } = new();
+
+    /// <summary>The <c>response</c> returned for <c>weather.get_forecasts</c>.</summary>
+    public JsonObject ForecastResponse { get; set; } = new();
+
+    /// <summary>The <c>response</c> returned for <c>calendar.get_events</c>.</summary>
+    public JsonObject CalendarResponse { get; set; } = new();
+
     public Task SubscribedTo(string eventType) => WaitUntil(() => _subscriptions.ContainsKey(eventType));
 
     public async Task SendEventAsync(string eventType, JsonObject data)
@@ -108,6 +117,15 @@ internal sealed class FakeHomeAssistant : IAsyncDisposable
                         var key = command["url_path"]?.GetValue<string>() ?? "";
                         if (Dashboards.TryGetValue(key, out var config)) await Result(id, config.DeepClone());
                         else await Error(id, "config_not_found", "No config found.");
+                        break;
+                    case "call_service" when command["domain"]?.GetValue<string>() == "calendar":
+                        await Result(id, new JsonObject { ["context"] = new JsonObject(), ["response"] = CalendarResponse.DeepClone() });
+                        break;
+                    case "history/history_during_period":
+                        await Result(id, History.DeepClone());
+                        break;
+                    case "call_service" when command["domain"]?.GetValue<string>() == "weather":
+                        await Result(id, new JsonObject { ["context"] = new JsonObject(), ["response"] = ForecastResponse.DeepClone() });
                         break;
                     case "lovelace/dashboards/list":
                         await Result(id, new JsonArray(Dashboards.Keys.Where(k => k != "").Select(k =>

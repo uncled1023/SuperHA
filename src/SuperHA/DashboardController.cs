@@ -22,6 +22,8 @@ internal sealed class DashboardController : IDisposable
     private HaConnection? _source;
     private Dashboard? _dashboard;
     private HashSet<string> _visibleEntities = [];
+    private DataCache? _cache;
+    private RenderData _data = RenderData.Empty;
     private CancellationTokenSource? _life;
 
     public DashboardController(Context context, BoardView board)
@@ -29,7 +31,7 @@ internal sealed class DashboardController : IDisposable
         _settings = new AppSettings(context);
         _board = board;
         _board.Tapped += OnTapped;
-        _redraw = new ChangeThrottle(RedrawInterval, () => _board.Post(Redraw));
+        _redraw = new ChangeThrottle(RedrawInterval, () => _board.Post(() => _ = RefreshAndRedrawAsync()));
     }
 
     /// <summary>Connects (picking up any new settings) and starts drawing. Call on the UI thread.</summary>
@@ -44,7 +46,13 @@ internal sealed class DashboardController : IDisposable
 
         _life = new CancellationTokenSource();
         var source = new HaConnection(HaWebSocketClient.WebSocketUri(new Uri(_settings.BaseUrl)), _settings.Token);
-        source.States.Changed += id => { if (_visibleEntities.Contains(id)) _redraw.Signal(); };
+        _cache = new DataCache(source);
+        source.States.Changed += id =>
+        {
+            // Calendars change state as events start and end, weather entities as forecasts update: re-read then.
+            if (DataCache.Affects(id)) _cache.Invalidate(id);
+            if (_visibleEntities.Contains(id)) _redraw.Signal();
+        };
         source.States.Reset += () => _board.Post(() => _ = LoadDashboardAsync());
         source.StatusChanged += () => _board.Post(OnStatusChanged);
         source.DashboardChanged += path => { if ((path ?? "") == _settings.DashboardPath) _board.Post(() => _ = LoadDashboardAsync()); };
@@ -72,7 +80,7 @@ internal sealed class DashboardController : IDisposable
             var config = await source.GetDashboardConfigAsync(path.Length == 0 ? null : path);
             _dashboard = Dashboard.Parse(config);
             _visibleEntities = VisibleEntities(config, _settings.ViewIndex);
-            Redraw();
+            await RefreshAndRedrawAsync();
         }
         catch (Exception ex)
         {
@@ -96,10 +104,22 @@ internal sealed class DashboardController : IDisposable
 
     private void Redraw() => Redraw(null);
 
+    /// <summary>Fetches what the view needs beyond states (calendars, history, forecasts; cached, so usually free), then redraws.</summary>
+    private async Task RefreshAndRedrawAsync()
+    {
+        if (_dashboard is { Views.Count: > 0 } dashboard && _cache is { } cache)
+        {
+            var view = dashboard.Views[Math.Clamp(_settings.ViewIndex, 0, dashboard.Views.Count - 1)];
+            try { _data = await cache.PrepareAsync(view, DateTimeOffset.Now); }
+            catch (Exception) { /* keep the last data */ }
+        }
+        Redraw();
+    }
+
     private void Redraw(string? notice)
     {
         if (_dashboard is null || _source is not { } source) return;
-        _board.ShowDashboard(_dashboard, _settings.ViewIndex, source.States.Get, notice ?? (source.Status.Connected ? null : "Offline"));
+        _board.ShowDashboard(_dashboard, _settings.ViewIndex, source.States.Get, notice ?? (source.Status.Connected ? null : "Offline"), _data);
     }
 
     /// <summary>Redraws on each new minute, for the clock in the header.</summary>
@@ -110,7 +130,7 @@ internal sealed class DashboardController : IDisposable
             var now = DateTime.Now;
             try { await Task.Delay(TimeSpan.FromSeconds(60 - now.Second) - TimeSpan.FromMilliseconds(now.Millisecond), ct); }
             catch (OperationCanceledException) { return; }
-            _board.Post(Redraw);
+            _board.Post(() => _ = RefreshAndRedrawAsync());
         }
     }
 

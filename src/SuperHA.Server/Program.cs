@@ -24,12 +24,16 @@ builder.Services.AddSingleton<IDashboardSource>(_ =>
 });
 builder.Services.AddSingleton<PreviewHub>();
 builder.Services.AddSingleton<DashboardToggle>();
+builder.Services.AddSingleton(sp => new DataCache(sp.GetRequiredService<IDashboardSource>()));
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase);
 
 var app = builder.Build();
 var source = app.Services.GetRequiredService<IDashboardSource>();
 var hub = app.Services.GetRequiredService<PreviewHub>();
 var toggle = app.Services.GetRequiredService<DashboardToggle>();
+var dataCache = app.Services.GetRequiredService<DataCache>();
+// Calendars change state as events start and end, weather entities as forecasts update: re-read then.
+source.States.Changed += id => { if (DataCache.Affects(id)) dataCache.Invalidate(id); };
 // Each time the link to HA comes up, move an installed dashboard toggle to this add-on's version.
 source.StatusChanged += () => { if (source.Status.Connected) _ = toggle.SyncAsync(CancellationToken.None); };
 await source.StartAsync();
@@ -81,21 +85,31 @@ app.MapGet("/api/views", async (string? dashboard, CancellationToken ct) =>
 });
 
 // view is a view path or index, as in HA's URLs (/lovelace/<view>).
-app.MapGet("/render.png", async (string? dashboard, string? view, string? device, string? orientation, bool? eink, CancellationToken ct) =>
+// page is clamped; the page drawn and the page count come back in X-SuperHA-Page / X-SuperHA-Pages.
+app.MapGet("/render.png", async (HttpContext http, string? dashboard, string? view, int? page, string? device, string? orientation,
+    bool? eink, CancellationToken ct) =>
 {
     var profile = Profile(device, orientation);
-    var png = await RenderAsync(profile, dashboard, view, eink ?? true, ct);
-    return Results.File(png.Png, "image/png");
+    var (png, result) = await RenderAsync(profile, dashboard, view, page ?? 0, eink ?? true, ct);
+    http.Response.Headers["X-SuperHA-Page"] = (result?.Page ?? 0).ToString();
+    http.Response.Headers["X-SuperHA-Pages"] = (result?.PageCount ?? 1).ToString();
+    http.Response.Headers.CacheControl = "no-store";
+    return Results.File(png, "image/png");
 });
 
 // Clicking the preview toggles things for real, exactly as tapping the tablet would.
 app.MapPost("/api/tap", async (TapRequest tap, CancellationToken ct) =>
 {
-    var result = (await RenderAsync(Profile(tap.Device, tap.Orientation), tap.Dashboard, tap.View, false, ct)).Result;
+    var result = (await RenderAsync(Profile(tap.Device, tap.Orientation), tap.Dashboard, tap.View, tap.Page, false, ct)).Result;
     var hit = result?.Hits.LastOrDefault(h => h.Rect.Contains(tap.X, tap.Y));
-    if (hit is null) return Results.Json(new { tapped = (string?)null });
-    if (hit.Action == TapAction.Toggle) await source.CallServiceAsync("homeassistant", "toggle", hit.EntityId, ct);
-    return Results.Json(new { tapped = hit.EntityId });
+    var page = result?.Page ?? 0;
+    switch (hit?.Action)
+    {
+        case TapAction.Toggle: await source.CallServiceAsync("homeassistant", "toggle", hit.EntityId, ct); break;
+        case TapAction.PageNext: page++; break;
+        case TapAction.PagePrevious: page--; break;
+    }
+    return Results.Json(new { tapped = hit?.EntityId is { Length: > 0 } id ? id : null, page });
 });
 
 // Server-sent events: one message per (throttled) change, so the page reloads the image.
@@ -131,7 +145,8 @@ async Task<object> ToggleStateAsync(CancellationToken ct)
     }
 }
 
-async Task<(byte[] Png, RenderResult? Result)> RenderAsync(DeviceProfile profile, string? dashboard, string? view, bool eink, CancellationToken ct)
+async Task<(byte[] Png, RenderResult? Result)> RenderAsync(DeviceProfile profile, string? dashboard, string? view, int page, bool eink,
+    CancellationToken ct)
 {
     var status = source.Status;
     if (!status.Connected && source.States.Count == 0)
@@ -139,7 +154,9 @@ async Task<(byte[] Png, RenderResult? Result)> RenderAsync(DeviceProfile profile
     try
     {
         var parsed = Dashboard.Parse(await source.GetDashboardConfigAsync(NullIfEmpty(dashboard), ct));
-        var options = new RenderOptions(parsed.FindView(view), DateTimeOffset.Now, status.Connected ? null : "Offline");
+        var viewIndex = parsed.FindView(view);
+        var data = parsed.Views.Count > 0 ? await dataCache.PrepareAsync(parsed.Views[viewIndex], DateTimeOffset.Now, ct) : RenderData.Empty;
+        var options = new RenderOptions(viewIndex, DateTimeOffset.Now, status.Connected ? null : "Offline", Page: page, Data: data);
         var (png, result) = DashboardRenderer.RenderPng(profile, parsed, options, source.States.Get, eink);
         return (png, result);
     }
@@ -157,4 +174,4 @@ static DeviceProfile Profile(string? device, string? orientation)
 
 static string? NullIfEmpty(string? s) => string.IsNullOrEmpty(s) ? null : s;
 
-internal sealed record TapRequest(string? Dashboard, string? View, string? Device, string? Orientation, float X, float Y);
+internal sealed record TapRequest(string? Dashboard, string? View, string? Device, string? Orientation, float X, float Y, int Page = 0);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace SuperHA.Core.HomeAssistant;
@@ -50,6 +51,104 @@ public sealed class DemoSource(string folder) : IDashboardSource
         if (service == "toggle" && States.Get(entityId) is { } s && s.State is "on" or "off")
             States.Set(s with { State = s.State == "on" ? "off" : "on", LastChanged = DateTimeOffset.Now });
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Demo events from <c>calendars.json</c>: <c>[{"calendar", "summary", "day", "start", "end", "end_day"}]</c>,
+    /// where <c>day</c> counts from today, a missing <c>start</c> means all day, and <c>end_day</c>
+    /// (all-day only) is the day it ends before.
+    /// </summary>
+    public async Task<IReadOnlyList<CalendarEvent>> GetCalendarEventsAsync(IReadOnlyCollection<string> calendars,
+        DateTimeOffset start, DateTimeOffset end, CancellationToken ct = default)
+    {
+        var path = Path.Combine(folder, "calendars.json");
+        if (!File.Exists(path)) return [];
+        using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(path, ct));
+        var today = DateTime.Today;
+        var list = new List<CalendarEvent>();
+        foreach (var e in doc.RootElement.EnumerateArray())
+        {
+            var calendar = e.GetProperty("calendar").GetString()!;
+            if (!calendars.Contains(calendar)) continue;
+            var day = today.AddDays(e.TryGetProperty("day", out var d) ? d.GetInt32() : 0);
+            var allDay = !e.TryGetProperty("start", out var s);
+            var from = allDay ? day : day + TimeSpan.Parse(s.GetString()!);
+            var to = allDay
+                ? today.AddDays(e.TryGetProperty("end_day", out var ed) ? ed.GetInt32() : (day - today).Days + 1)
+                : day + TimeSpan.Parse(e.GetProperty("end").GetString()!);
+            var ev = new CalendarEvent(calendar, e.GetProperty("summary").GetString()!, from, to, allDay,
+                e.TryGetProperty("location", out var l) ? l.GetString() : null);
+            if (ev.End > start && ev.Start < end) list.Add(ev);
+        }
+        return list.OrderBy(e => e.Start).ToList();
+    }
+
+    /// <summary>
+    /// Made-up but stable history: numeric states wander around their current value, on/off states
+    /// flip a few times. Seeded by entity id, so previews don't change between runs.
+    /// </summary>
+    public Task<IReadOnlyDictionary<string, List<HistoryPoint>>> GetHistoryAsync(IReadOnlyCollection<string> entityIds,
+        DateTimeOffset start, DateTimeOffset end, CancellationToken ct = default)
+    {
+        var map = new Dictionary<string, List<HistoryPoint>>();
+        foreach (var id in entityIds)
+        {
+            if (States.Get(id) is not { } state) continue;
+            var random = new Random(StableHash(id));
+            var points = new List<HistoryPoint>();
+            var step = TimeSpan.FromMinutes(15);
+            var steps = (int)((end - start) / step);
+            if (state.NumericState is { } current)
+            {
+                var swing = Math.Max(Math.Abs(current) * 0.25, 1);
+                var phase = random.NextDouble() * Math.PI * 2;
+                for (var i = 0; i <= steps; i++)
+                {
+                    var wave = Math.Sin(phase + i * Math.PI * 2 / 96) * swing + (random.NextDouble() - 0.5) * swing * 0.3;
+                    var value = i == steps ? current : current + wave * (1 - (double)i / steps * 0.6);
+                    points.Add(new HistoryPoint(start + step * i, value.ToString("0.##", CultureInfo.InvariantCulture)));
+                }
+            }
+            else
+            {
+                var on = state.State == "on";
+                for (var i = steps; i >= 0; i -= random.Next(8, 30))
+                {
+                    points.Add(new HistoryPoint(start + step * i, on ? "on" : "off"));
+                    on = !on;
+                }
+                points.Reverse();
+            }
+            map[id] = points;
+        }
+        return Task.FromResult<IReadOnlyDictionary<string, List<HistoryPoint>>>(map);
+    }
+
+    /// <summary>A plausible week of weather starting from the entity's current temperature.</summary>
+    public Task<IReadOnlyList<ForecastItem>> GetForecastAsync(string weatherEntity, string type, CancellationToken ct = default)
+    {
+        if (States.Get(weatherEntity) is not { } state) return Task.FromResult<IReadOnlyList<ForecastItem>>([]);
+        string[] conditions = ["partlycloudy", "rainy", "cloudy", "sunny", "pouring", "snowy", "sunny"];
+        var temperature = state.GetNumber("temperature") ?? 10;
+        var hourly = type == "hourly";
+        var start = hourly ? new DateTimeOffset(DateTime.Now.Date.AddHours(DateTime.Now.Hour + 1)) : new DateTimeOffset(DateTime.Today);
+        var list = Enumerable.Range(0, hourly ? 24 : 7).Select(i => new ForecastItem(
+            hourly ? start.AddHours(i) : start.AddDays(i),
+            conditions[(i / (hourly ? 4 : 1)) % conditions.Length],
+            Math.Round(temperature + Math.Sin(i * 0.9) * 4, 1),
+            hourly ? null : Math.Round(temperature - 5 + Math.Cos(i) * 2, 1),
+            (i * 37) % 100)).ToList();
+        return Task.FromResult<IReadOnlyList<ForecastItem>>(list);
+    }
+
+    private static int StableHash(string s)
+    {
+        unchecked
+        {
+            var h = 17;
+            foreach (var c in s) h = h * 31 + c;
+            return h;
+        }
     }
 
     public Task<JsonElement> CommandAsync(System.Text.Json.Nodes.JsonObject command, CancellationToken ct = default) =>

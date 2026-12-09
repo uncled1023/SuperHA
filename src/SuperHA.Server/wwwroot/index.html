@@ -24,6 +24,12 @@
            padding: 6px 8px; min-width: 120px; }
   .check { flex-direction: row; align-items: center; gap: 6px; padding-bottom: 7px; color: var(--text); }
   #status { margin-left: auto; padding-bottom: 7px; color: var(--soft); display: flex; align-items: center; gap: 8px; }
+  #pager { display: none; align-items: center; gap: 6px; padding-bottom: 4px; }
+  #pager.shown { display: flex; }
+  #pager button { font: inherit; font-size: 18px; line-height: 1; width: 30px; height: 30px; border-radius: 8px; cursor: pointer;
+                  color: var(--text); background: var(--bg); border: 1px solid var(--line); }
+  #pager button:disabled { opacity: .35; cursor: default; }
+  #page-label { min-width: 44px; text-align: center; color: var(--text); }
   #toggle { display: none; align-items: center; gap: 10px; padding: 10px 20px; background: var(--panel);
             border-bottom: 1px solid var(--line); color: var(--soft); font-size: 13px; }
   #toggle.shown { display: flex; }
@@ -54,6 +60,7 @@
     <select id="orientation"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select>
   </label>
   <label class="check"><input type="checkbox" id="eink" checked> 16 greys</label>
+  <span id="pager"><button id="prev" type="button" aria-label="Previous page">‹</button><span id="page-label"></span><button id="next" type="button" aria-label="Next page">›</button></span>
   <span id="status">Connecting…</span>
 </header>
 <div id="toggle">
@@ -69,6 +76,7 @@
   const controls = ["dashboard", "view", "device", "orientation", "eink"];
   const saved = (() => { try { return JSON.parse(localStorage.getItem("superha") || "{}"); } catch { return {}; } })();
   let loading = false, pending = false, dashboardVersion = -1;
+  let page = 0, pages = 1, objectUrl = null;
 
   function value(id) { return id === "eink" ? $(id).checked : $(id).value; }
   function save() {
@@ -93,15 +101,33 @@
     fill($("view"), list.map(v => [v.index, v.title]), $("view").value || saved.view);
   }
 
-  function refresh() {
+  // Fetched rather than set as <img src> so the page number and count can be read from the headers.
+  async function refresh() {
     if (loading) { pending = true; return; }
     loading = true;
     $("frame").classList.toggle("landscape", value("orientation") === "landscape");
-    $("screen").src = "render.png?" + query() + "&t=" + Date.now();
+    try {
+      const r = await fetch("render.png?" + query() + "&page=" + page + "&t=" + Date.now());
+      page = +(r.headers.get("X-SuperHA-Page") || 0);
+      pages = +(r.headers.get("X-SuperHA-Pages") || 1);
+      const url = URL.createObjectURL(await r.blob());
+      $("screen").src = url;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = url;
+      showPager();
+    } catch { /* keep the last picture */ }
+    loading = false;
+    if (pending) { pending = false; refresh(); }
   }
-  $("screen").addEventListener("load", done);
-  $("screen").addEventListener("error", done);
-  function done() { loading = false; if (pending) { pending = false; refresh(); } }
+  function showPager() {
+    $("pager").classList.toggle("shown", pages > 1);
+    $("page-label").textContent = `${page + 1} / ${pages}`;
+    $("prev").disabled = page <= 0;
+    $("next").disabled = page >= pages - 1;
+  }
+  function turn(delta) { page = Math.max(0, Math.min(pages - 1, page + delta)); refresh(); }
+  $("prev").addEventListener("click", () => turn(-1));
+  $("next").addEventListener("click", () => turn(+1));
 
   async function status() {
     try {
@@ -149,13 +175,16 @@
     const img = e.currentTarget;
     const x = e.offsetX * img.naturalWidth / img.clientWidth;
     const y = e.offsetY * img.naturalHeight / img.clientHeight;
-    await fetch("api/tap", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dashboard: value("dashboard"), view: +value("view") || 0, device: value("device"),
-        orientation: value("orientation"), x, y }) });
+    const r = await fetch("api/tap", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dashboard: value("dashboard"), view: String(value("view") || 0), device: value("device"),
+        orientation: value("orientation"), x, y, page }) });
+    const result = await r.json().catch(() => ({}));
+    if (typeof result.page === "number" && result.page !== page) { page = result.page; refresh(); }
   });
 
-  $("dashboard").addEventListener("change", async () => { $("view").value = ""; await loadViews(); save(); refresh(); });
-  for (const id of ["view", "device", "orientation", "eink"]) $(id).addEventListener("change", () => { save(); refresh(); });
+  $("dashboard").addEventListener("change", async () => { $("view").value = ""; page = 0; await loadViews(); save(); refresh(); });
+  for (const id of ["view", "device", "orientation"]) $(id).addEventListener("change", () => { page = 0; save(); refresh(); });
+  $("eink").addEventListener("change", () => { save(); refresh(); });
 
   (async () => {
     for (const id of ["device", "orientation"]) if (saved[id]) $(id).value = saved[id];

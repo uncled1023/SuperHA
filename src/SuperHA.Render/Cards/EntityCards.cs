@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using SkiaSharp;
 using SuperHA.Core.HomeAssistant;
+using SuperHA.Render.Icons;
 
 namespace SuperHA.Render.Cards;
 
@@ -32,14 +33,14 @@ public sealed class TileCard(JsonElement config) : Card(config)
         if (Config.Bool("vertical") == true)
         {
             var cx = rect.MidX;
-            DrawMark(ctx, cx, rect.Top + 30, active, state);
+            DrawMark(ctx, cx, rect.Top + 30, active, state, Config.Str("icon"));
             ctx.TextMiddle(name, cx, rect.Top + 66, 16, Weight.Medium, fg, SKTextAlign.Center, rect.Width - 16);
             ctx.TextMiddle(value, cx, rect.Top + 88, 14, Weight.Regular, soft, SKTextAlign.Center, rect.Width - 16);
         }
         else
         {
             var cy = rect.MidY;
-            DrawMark(ctx, rect.Left + 30, cy, active, state);
+            DrawMark(ctx, rect.Left + 30, cy, active, state, Config.Str("icon"));
             var textLeft = rect.Left + 54;
             var maxWidth = rect.Right - textLeft - 10;
             ctx.TextMiddle(name, textLeft, cy - 10, 16, Weight.Medium, fg, maxWidth: maxWidth);
@@ -49,18 +50,15 @@ public sealed class TileCard(JsonElement config) : Card(config)
         if (state is not null) ctx.AddHit(rect, state.EntityId, ResolveTap(Config, state));
     }
 
-    private static void DrawMark(RenderContext ctx, float cx, float cy, bool active, EntityState? state)
+    /// <summary>HA's icon in a disc: white on an active (black) tile, grey otherwise. A dot when there's no icon.</summary>
+    private static void DrawMark(RenderContext ctx, float cx, float cy, bool active, EntityState? state, string? configIcon)
     {
-        if (active)
-        {
-            ctx.Circle(cx, cy, 18, ctx.Theme.Paper, filled: true);
-            ctx.Circle(cx, cy, 7, ctx.Theme.Ink, filled: true);
-        }
-        else
-        {
-            ctx.Circle(cx, cy, 18, ctx.Theme.Wash, filled: true);
-            ctx.StateDot(cx, cy, 7, false, state?.IsAvailable ?? false);
-        }
+        var t = ctx.Theme;
+        ctx.Circle(cx, cy, 18, active ? t.Paper : t.Wash, filled: true);
+        var available = state?.IsAvailable ?? false;
+        if (ctx.Icon(EntityIcons.For(state, configIcon), cx, cy, 22, available ? t.Ink : t.Rule)) return;
+        if (active) ctx.Circle(cx, cy, 7, t.Ink, filled: true);
+        else ctx.StateDot(cx, cy, 7, false, available);
     }
 }
 
@@ -85,8 +83,12 @@ public sealed class ButtonCard(JsonElement config) : Card(config)
         var textBlock = (showName ? 24 : 0) + (showState ? 20 : 0);
         var markY = rect.MidY - textBlock / 2f;
         var r = Math.Min(22, (rect.Height - textBlock) / 4);
-        ctx.Circle(rect.MidX, markY, r, fg, filled: false, strokeWidth: 3);
-        if (active) ctx.Circle(rect.MidX, markY, r * 0.45f, fg, filled: true);
+        var icon = (Config.Bool("show_icon") ?? true) ? EntityIcons.For(state, Config.Str("icon")) : null;
+        if (!ctx.Icon(icon, rect.MidX, markY, r * 2.2f, fg))
+        {
+            ctx.Circle(rect.MidX, markY, r, fg, filled: false, strokeWidth: 3);
+            if (active) ctx.Circle(rect.MidX, markY, r * 0.45f, fg, filled: true);
+        }
 
         var y = markY + r + 18;
         if (showName)
@@ -101,12 +103,20 @@ public sealed class ButtonCard(JsonElement config) : Card(config)
     }
 }
 
-/// <summary><c>type: entity</c> and <c>type: sensor</c>: one big value. (The sensor graph comes later.)</summary>
+/// <summary><c>type: entity</c> and <c>type: sensor</c>: one big value, plus a line graph for <c>sensor</c> with <c>graph: line</c>.</summary>
 public sealed class EntityCard(JsonElement config) : Card(config)
 {
+    private const float GraphHeight = 76;
+
     public override int DefaultGridColumns => 6;
 
-    public override float Measure(RenderContext ctx, float width) => 116;
+    private bool HasGraph => Type == "sensor" && Config.Str("graph") == "line" && Config.Str("entity") is not null;
+
+    private double Hours => Math.Clamp(Config.Num("hours_to_show") ?? 24, 1, 24 * 14);
+
+    public override IEnumerable<DataNeed> Needs => HasGraph ? [new HistoryNeed([Config.Str("entity")!], Hours)] : [];
+
+    public override float Measure(RenderContext ctx, float width) => HasGraph ? 116 + GraphHeight : 116;
 
     public override void Draw(RenderContext ctx, SKRect rect)
     {
@@ -117,7 +127,9 @@ public sealed class EntityCard(JsonElement config) : Card(config)
 
         var left = rect.Left + t.Pad;
         var width = rect.Width - 2 * t.Pad;
-        ctx.TextMiddle(nameOverride ?? state?.FriendlyName ?? entityId ?? "", left, rect.Top + 28, 16, Weight.Medium, t.Soft, maxWidth: width);
+        var hasIcon = ctx.Icon(EntityIcons.For(state, Config.Str("icon")), rect.Right - t.Pad - 14, rect.Top + 28, 26, t.Soft);
+        ctx.TextMiddle(nameOverride ?? state?.FriendlyName ?? entityId ?? "", left, rect.Top + 28, 16, Weight.Medium, t.Soft,
+            maxWidth: width - (hasIcon ? 36 : 0));
 
         if (state is null)
         {
@@ -135,6 +147,17 @@ public sealed class EntityCard(JsonElement config) : Card(config)
         ctx.Text(value, left, baseline, 46, Weight.Bold, maxWidth: width);
         if (unit is not null)
             ctx.Text(unit, left + ctx.Measure(value, 46, Weight.Bold) + 6, baseline, 22, Weight.Medium, t.Soft);
+
+        if (HasGraph)
+        {
+            var start = ctx.Now.AddHours(-Hours);
+            var points = Chart.Numeric(ctx.Data.History(state.EntityId), state, start, ctx.Now);
+            var plot = new SKRect(left, rect.Bottom - t.Pad - GraphHeight + 12, rect.Right - t.Pad, rect.Bottom - t.Pad);
+            if (ctx.Data.History(state.EntityId) is null)
+                ctx.TextMiddle("Loading history…", plot.MidX, plot.MidY, 14, Weight.Regular, t.Soft, SKTextAlign.Center);
+            else
+                Chart.DrawLines(ctx, plot, [new Chart.Series(state.FriendlyName, points, 0)], start, ctx.Now, labels: false);
+        }
         ctx.AddHit(rect, state.EntityId, ResolveTap(Config, state));
     }
 }
@@ -149,8 +172,12 @@ public sealed class HeadingCard(JsonElement config) : Card(config)
     public override void Draw(RenderContext ctx, SKRect rect)
     {
         var text = Config.Str("heading") ?? "";
-        if (Subtitle) ctx.TextMiddle(text, rect.Left + 4, rect.MidY + 2, 16, Weight.Medium, ctx.Theme.Soft, maxWidth: rect.Width - 8);
-        else ctx.TextMiddle(text, rect.Left + 4, rect.MidY + 4, 22, Weight.Bold, maxWidth: rect.Width - 8);
+        var size = Subtitle ? 16f : 22f;
+        var cy = rect.MidY + (Subtitle ? 2 : 4);
+        var color = Subtitle ? ctx.Theme.Soft : ctx.Theme.Ink;
+        var x = rect.Left + 4;
+        if (ctx.Icon(Config.Str("icon"), x + size * 0.55f, cy, size * 1.1f, color)) x += size * 1.1f + 8;
+        ctx.TextMiddle(text, x, cy, size, Subtitle ? Weight.Medium : Weight.Bold, color, maxWidth: rect.Right - x - 4);
     }
 }
 

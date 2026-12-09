@@ -15,12 +15,16 @@ public sealed class Theme
 
     public SKColor Ink { get; } = SKColors.Black;
     public SKColor Paper { get; } = SKColors.White;
-    /// <summary>Secondary text. Still well inside the Supernote's 16 grey levels.</summary>
-    public SKColor Soft { get; } = new(0x5C, 0x5C, 0x5C);
-    /// <summary>Thin dividers and inactive tracks.</summary>
-    public SKColor Rule { get; } = new(0xBB, 0xBB, 0xBB);
-    /// <summary>Very light fills (gauge and thermostat tracks).</summary>
-    public SKColor Wash { get; } = new(0xE2, 0xE2, 0xE2);
+    // The Supernote panel shows mid and light greys much paler than a monitor does: on a Nomad,
+    // #E2 is indistinguishable from white and #BB is faint. These values are picked to stay
+    // visible on the panel (see DashboardRenderer.SnapToEinkGreys, which mimics it in the preview).
+
+    /// <summary>Secondary text.</summary>
+    public SKColor Soft { get; } = new(0x4A, 0x4A, 0x4A);
+    /// <summary>Thin dividers and unavailable marks.</summary>
+    public SKColor Rule { get; } = new(0x88, 0x88, 0x88);
+    /// <summary>Light fills: gauge and thermostat tracks, the disc behind a tile's mark.</summary>
+    public SKColor Wash { get; } = new(0xB4, 0xB4, 0xB4);
 
     // Layout units: 1 unit = 2 px on Supernote (≈ one CSS px on a phone), so HA's sizes carry over.
     public float Gap => 8;
