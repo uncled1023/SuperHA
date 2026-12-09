@@ -152,4 +152,58 @@ public class CardFeatureTests
     [InlineData("ws://supervisor/core/websocket", "http://supervisor/core/api/camera_proxy/camera.a")]
     public void CameraUrl_SitsNextToTheWebSocket(string ws, string expected) =>
         Assert.Equal(expected, new HaConnection(new Uri(ws), "t").ApiUri("camera_proxy/camera.a").ToString());
+
+    [Theory]
+    [InlineData("""{"energy_sources":[{"type":"grid","stat_energy_from":"sensor.in","stat_energy_to":"sensor.out"}]}""")]
+    [InlineData("""{"energy_sources":[{"type":"grid","flow_from":[{"stat_energy_from":"sensor.in"}],"flow_to":[{"stat_energy_to":"sensor.out"}]}]}""")]
+    public void EnergyPrefs_ReadOldAndNewGridLayouts(string json)
+    {
+        var prefs = EnergyPrefs.Parse(Json(json));
+        Assert.Equal(["sensor.in"], prefs.GridIn);
+        Assert.Equal(["sensor.out"], prefs.GridOut);
+    }
+
+    [Fact]
+    public void EnergyDay_SumsHours_UsesFiveMinuteRowsForTheHourUnderWay_AndComputesUntracked()
+    {
+        var prefs = EnergyPrefs.Parse(Json("""
+            {"energy_sources":[{"type":"grid","stat_energy_from":"g"},{"type":"solar","stat_energy_from":"s"}],
+             "device_consumption":[{"stat_consumption":"d1","name":"A"},{"stat_consumption":"d2","name":"B","included_in_stat":"d1"}]}
+            """));
+        var today = DateTime.Today;
+        DateTimeOffset At(int hour, int minute = 0) => new(today.AddHours(hour).AddMinutes(minute));
+        var hourly = new Dictionary<string, List<StatisticChange>>
+        {
+            ["g"] = [new(At(8), At(9), 1.0), new(At(9), At(10), 2.0)],
+            ["s"] = [new(At(9), At(10), 0.5)],
+            ["d1"] = [new(At(9), At(10), 1.5)],
+            ["d2"] = [new(At(9), At(10), 1.0)],
+        };
+        var recent = new Dictionary<string, List<StatisticChange>>
+        {
+            ["g"] = [new(At(9, 55), At(10), 9.9), new(At(10, 0), At(10, 5), 0.25), new(At(10, 5), At(10, 10), 0.25)], // 9:55 is already in the hourly row
+        };
+
+        var day = EnergyDay.Build(prefs, today, hourly, recent);
+
+        Assert.Equal(3.5, day.FromGrid, 3);   // 1 + 2 + 0.5 from the hour under way (not the 9.9)
+        Assert.Equal(4.0, day.Consumption, 3); // grid 3.5 + solar 0.5
+        Assert.Equal(0.5, day.Hours[10].FromGrid, 3);
+        Assert.Equal(2.5, day.Untracked, 3);   // only top-level devices count: 4.0 − 1.5
+    }
+
+    [Fact]
+    public async Task EnergyCards_AskForEnergy_AndDrawWithDemoData()
+    {
+        var source = await DemoAsync();
+        var config = Json("""{"views":[{"cards":[{"type":"energy-date-selection"},{"type":"energy-usage-graph","title":"T"},{"type":"energy-sankey"},{"type":"energy-distribution"}]}]}""");
+        var view = Dashboard.Parse(config).Views[0];
+        Assert.All(view.Cards, c => Assert.Equal(EnergyNeed.Today, Assert.Single(c.Needs)));
+
+        var data = await new DataCache(source).PrepareAsync(view, Now);
+        var day = data.Energy!.Day!;
+        Assert.True(day.HasSolar && day.HasBattery && day.HasReturn);
+        Assert.Equal(6, day.Devices.Count);
+        foreach (var card in view.Cards) Draw(card, source.States.Get, data, 680);
+    }
 }

@@ -174,8 +174,10 @@
               "entity": "sensor.energy_today"
             },
             {
-              "type": "energy-distribution",
-              "link_dashboard": true
+              "type": "energy-date-selection"
+            },
+            {
+              "type": "energy-distribution"
             }
           ]
         },

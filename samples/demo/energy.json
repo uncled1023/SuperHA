@@ -1,0 +1,15 @@
+{
+  "energy_sources": [
+    {"type": "grid", "stat_energy_from": "sensor.grid_import", "stat_energy_to": "sensor.grid_export_return", "stat_cost": null},
+    {"type": "solar", "stat_energy_from": "sensor.solar_production", "config_entry_solar_forecast": null},
+    {"type": "battery", "stat_energy_from": "sensor.battery_discharge", "stat_energy_to": "sensor.battery_charge"}
+  ],
+  "device_consumption": [
+    {"stat_consumption": "sensor.heat_pump_energy", "name": "Heat pump"},
+    {"stat_consumption": "sensor.ev_charger_energy", "name": "EV charger"},
+    {"stat_consumption": "sensor.kitchen_energy", "name": "Kitchen"},
+    {"stat_consumption": "sensor.oven_energy", "name": "Oven", "included_in_stat": "sensor.kitchen_energy"},
+    {"stat_consumption": "sensor.washer_energy", "name": "Washing machine"},
+    {"stat_consumption": "sensor.office_energy", "name": null}
+  ]
+}

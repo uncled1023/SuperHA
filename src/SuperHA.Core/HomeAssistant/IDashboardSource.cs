@@ -40,6 +40,16 @@ public interface IDashboardSource : IAsyncDisposable
     /// <summary>A weather entity's forecast (<c>weather.get_forecasts</c>); <paramref name="type"/> is daily, hourly or twice_daily.</summary>
     Task<IReadOnlyList<ForecastItem>> GetForecastAsync(string weatherEntity, string type, CancellationToken ct = default);
 
+    /// <summary>The energy dashboard settings (<c>energy/get_prefs</c>): sources and tracked devices.</summary>
+    Task<JsonElement> GetEnergyPrefsAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// How much each statistic changed per period (<c>recorder/statistics_during_period</c>, type
+    /// <c>change</c>, energy in kWh). <paramref name="period"/> is "5minute", "hour" or "day".
+    /// </summary>
+    Task<IReadOnlyDictionary<string, List<StatisticChange>>> GetStatisticsAsync(IReadOnlyCollection<string> statisticIds,
+        DateTimeOffset start, DateTimeOffset end, string period, CancellationToken ct = default);
+
     /// <summary>A still image from a camera entity (<c>/api/camera_proxy</c>), or null if there isn't one.</summary>
     Task<byte[]?> GetCameraImageAsync(string cameraEntity, CancellationToken ct = default);
 

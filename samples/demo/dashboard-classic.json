@@ -51,6 +51,14 @@
           ]
         },
         {
+          "type": "energy-usage-graph",
+          "title": "Energy today"
+        },
+        {
+          "type": "energy-sankey",
+          "title": "Where it went"
+        },
+        {
           "type": "entities",
           "title": "Lights",
           "entities": [

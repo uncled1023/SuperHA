@@ -201,6 +201,26 @@ public sealed class HaConnection : IDashboardSource
         return result.TryGetProperty("response", out var response) ? ForecastItem.ParseResponse(response, weatherEntity) : [];
     }
 
+    public async Task<JsonElement> GetEnergyPrefsAsync(CancellationToken ct = default) =>
+        await RequireClient().CommandAsync("energy/get_prefs", ct).ConfigureAwait(false);
+
+    public async Task<IReadOnlyDictionary<string, List<StatisticChange>>> GetStatisticsAsync(IReadOnlyCollection<string> statisticIds,
+        DateTimeOffset start, DateTimeOffset end, string period, CancellationToken ct = default)
+    {
+        if (statisticIds.Count == 0) return new Dictionary<string, List<StatisticChange>>();
+        var result = await RequireClient().CommandAsync(new JsonObject
+        {
+            ["type"] = "recorder/statistics_during_period",
+            ["start_time"] = start.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture),
+            ["end_time"] = end.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture),
+            ["statistic_ids"] = new JsonArray(statisticIds.Select(id => (JsonNode)JsonValue.Create(id)!).ToArray()),
+            ["period"] = period,
+            ["types"] = new JsonArray("change"),
+            ["units"] = new JsonObject { ["energy"] = "kWh" },
+        }, ct).ConfigureAwait(false);
+        return StatisticChange.Parse(result);
+    }
+
     private HttpClient? _http;
 
     /// <summary>

@@ -29,8 +29,12 @@ public sealed class RenderData(
     IReadOnlyDictionary<string, IReadOnlyList<CalendarEvent>> calendars,
     IReadOnlyDictionary<string, IReadOnlyList<HistoryPoint>>? history = null,
     IReadOnlyDictionary<string, IReadOnlyList<ForecastItem>>? forecasts = null,
-    IReadOnlyDictionary<string, CameraStill>? cameras = null)
+    IReadOnlyDictionary<string, CameraStill>? cameras = null,
+    EnergyState? energy = null)
 {
+    /// <summary>Today's energy for the energy cards; null if it hasn't loaded yet.</summary>
+    public EnergyState? Energy => energy;
+
     public static readonly RenderData Empty = new(new Dictionary<string, IReadOnlyList<CalendarEvent>>());
 
     /// <summary>Merged, sorted events of these calendars, or null if any of them isn't loaded.</summary>
@@ -54,6 +58,9 @@ public sealed class RenderData(
     public IReadOnlyList<ForecastItem>? Forecast(string entityId, string type) =>
         forecasts is not null && forecasts.TryGetValue(DataCache.ForecastKey(entityId, type), out var items) ? items : null;
 }
+
+/// <summary>The energy settings and today's figures (Day is null when no energy is configured).</summary>
+public sealed record EnergyState(EnergyPrefs Prefs, EnergyDay? Day, DateTimeOffset Fetched);
 
 /// <summary>A camera snapshot, already greyscale and scaled down, and when it was taken. Null image: the camera gave none.</summary>
 public sealed record CameraStill(SKImage? Image, DateTimeOffset Taken);
@@ -88,6 +95,8 @@ public sealed class DataCache
     private readonly ConcurrentDictionary<string, (DateTimeOffset Fetched, double Hours, IReadOnlyList<HistoryPoint> Points)> _history = new();
     private readonly ConcurrentDictionary<string, (DateTimeOffset Fetched, IReadOnlyList<ForecastItem> Items)> _forecasts = new();
     private readonly ConcurrentDictionary<string, CameraStill> _cameras = new();
+    private EnergyState? _energy;
+    private static readonly TimeSpan EnergyAge = TimeSpan.FromMinutes(5);
 
     internal static string ForecastKey(string entity, string type) => entity + "|" + type;
 
@@ -113,7 +122,8 @@ public sealed class DataCache
             LoadCalendarsAsync(needs.OfType<CalendarNeed>().ToList(), now, ct),
             LoadHistoryAsync(needs.OfType<HistoryNeed>().ToList(), now, ct),
             LoadForecastsAsync(needs.OfType<ForecastNeed>().Distinct().ToList(), now, ct),
-            LoadCamerasAsync(needs.OfType<CameraNeed>().Select(n => n.Entity).Distinct().ToList(), now, ct)).ConfigureAwait(false);
+            LoadCamerasAsync(needs.OfType<CameraNeed>().Select(n => n.Entity).Distinct().ToList(), now, ct),
+            needs.OfType<EnergyNeed>().Any() ? LoadEnergyAsync(now, ct) : Task.CompletedTask).ConfigureAwait(false);
 
         var calendarIds = needs.OfType<CalendarNeed>().SelectMany(n => n.Calendars).Distinct();
         var historyIds = needs.OfType<HistoryNeed>().SelectMany(n => n.Entities).Distinct();
@@ -122,7 +132,8 @@ public sealed class DataCache
             calendarIds.Where(_calendars.ContainsKey).ToDictionary(id => id, id => _calendars[id].Events),
             historyIds.Where(_history.ContainsKey).ToDictionary(id => id, id => _history[id].Points),
             forecastKeys.Where(_forecasts.ContainsKey).ToDictionary(k => k, k => _forecasts[k].Items),
-            needs.OfType<CameraNeed>().Select(n => n.Entity).Distinct().Where(_cameras.ContainsKey).ToDictionary(e => e, e => _cameras[e]));
+            needs.OfType<CameraNeed>().Select(n => n.Entity).Distinct().Where(_cameras.ContainsKey).ToDictionary(e => e, e => _cameras[e]),
+            needs.OfType<EnergyNeed>().Any() ? _energy : null);
     }
 
     private async Task LoadCalendarsAsync(List<CalendarNeed> needs, DateTimeOffset now, CancellationToken ct)
@@ -183,6 +194,27 @@ public sealed class DataCache
             await Guard(async () =>
                 _forecasts[key] = (now, await source.GetForecastAsync(need.Entity, need.Type, ct).ConfigureAwait(false))).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Today's energy: settings, hourly statistics since midnight, and 5-minute ones for the hour under way.</summary>
+    private async Task LoadEnergyAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        if (_energy is { } cached && now - cached.Fetched <= EnergyAge && cached.Day?.Date == now.LocalDateTime.Date) return;
+        await Guard(async () =>
+        {
+            var prefs = EnergyPrefs.Parse(await source.GetEnergyPrefsAsync(ct).ConfigureAwait(false));
+            if (prefs.IsEmpty)
+            {
+                _energy = new EnergyState(prefs, null, now);
+                return;
+            }
+            var ids = prefs.AllStatistics.ToList();
+            var midnight = new DateTimeOffset(now.LocalDateTime.Date, now.Offset);
+            var hourStart = new DateTimeOffset(now.LocalDateTime.Date.AddHours(now.LocalDateTime.Hour), now.Offset);
+            var hourly = await source.GetStatisticsAsync(ids, midnight, now, "hour", ct).ConfigureAwait(false);
+            var recent = await source.GetStatisticsAsync(ids, hourStart.AddHours(-1), now, "5minute", ct).ConfigureAwait(false);
+            _energy = new EnergyState(prefs, EnergyDay.Build(prefs, now.LocalDateTime.Date, hourly, recent), now);
+        }).ConfigureAwait(false);
     }
 
     private async Task LoadCamerasAsync(List<string> cameras, DateTimeOffset now, CancellationToken ct)

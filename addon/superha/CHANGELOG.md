@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+
+- **Energy cards**, from HA's energy dashboard settings and statistics (today, hour by hour, including the hour under way):
+  - `energy-usage-graph`: hourly bars. Where energy came from sits above the line (grid solid, solar grey, battery hatched), and what went back sits below it (returned to the grid, stored in the battery), with today's totals in the legend.
+  - `energy-sankey`: grid, solar and battery flowing into the home, then out to your biggest tracked devices, the rest of the devices, and "Untracked".
+  - `energy-distribution`: grid, solar and battery around the home, with kWh and flow arrows.
+  - `energy-date-selection`: today's date and total use so far.
+- Both the older and newer energy settings layouts are read (grid `flow_from` / `flow_to`, or `stat_energy_from` / `stat_energy_to`).
+
 ## 0.5.2
 
 - **Graphs stay current.** History is fetched every 5 minutes, but each state change is now added as it happens, so short windows (like a mini-graph with `hours_to_show: 0.1`) cover the whole window instead of going flat after the last fetch.

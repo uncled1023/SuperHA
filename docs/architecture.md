@@ -49,6 +49,7 @@ Drawing is synchronous, but some cards need data that has to be fetched first. A
 | Calendar events | `calendar.get_events` (`call_service` with `return_response`) | 10 min, or until that calendar entity changes state (it does as events start and end) |
 | History | `history/history_during_period` (minimal response, no attributes) | 5 min; graphs add the live state at "now" themselves |
 | Forecast | `weather.get_forecasts` (`call_service` with `return_response`) | 30 min, or until the weather entity changes |
+| Energy (today) | `energy/get_prefs`, then `recorder/statistics_during_period` (type `change`, kWh): hourly since midnight, plus 5-minute rows for the hour the hourly ones don't cover yet | 5 min |
 | Camera still | REST `/api/camera_proxy/<camera>` next to the WebSocket (`http://supervisor/core/api/...` in the add-on), same token; decoded to 8-bit grey, max 1200 px wide | 5 min |
 
 Taps can do more than toggle: a `HitRegion` with `TapAction.Service` carries a `ServiceCall` (domain, service, entity, data), e.g. `light.turn_on {"brightness_pct": 60}` from a brightness bar. The tablet and the add-on's `/api/tap` both pass it to `IDashboardSource.CallServiceAsync`.

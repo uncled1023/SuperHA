@@ -183,6 +183,43 @@ public sealed class DemoSource(string folder) : IDashboardSource
         }
     }
 
+    /// <summary>The demo folder's <c>energy.json</c> (an <c>energy/get_prefs</c> result), or empty prefs.</summary>
+    public async Task<JsonElement> GetEnergyPrefsAsync(CancellationToken ct = default)
+    {
+        var path = Path.Combine(folder, "energy.json");
+        var json = File.Exists(path) ? await File.ReadAllTextAsync(path, ct) : """{"energy_sources":[],"device_consumption":[]}""";
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.Clone();
+    }
+
+    /// <summary>
+    /// Made-up but plausible energy: solar statistics follow a daylight curve, everything else a
+    /// household day (morning and evening peaks), scaled by a per-statistic factor. Stable between runs.
+    /// </summary>
+    public Task<IReadOnlyDictionary<string, List<StatisticChange>>> GetStatisticsAsync(IReadOnlyCollection<string> statisticIds,
+        DateTimeOffset start, DateTimeOffset end, string period, CancellationToken ct = default)
+    {
+        var step = period switch { "5minute" => TimeSpan.FromMinutes(5), "day" => TimeSpan.FromDays(1), _ => TimeSpan.FromHours(1) };
+        var map = new Dictionary<string, List<StatisticChange>>();
+        foreach (var id in statisticIds)
+        {
+            var scale = 0.2 + (Math.Abs(StableHash(id)) % 100) / 100.0;
+            var solar = id.Contains("solar", StringComparison.OrdinalIgnoreCase);
+            var returned = id.Contains("return", StringComparison.OrdinalIgnoreCase) || id.Contains("export", StringComparison.OrdinalIgnoreCase);
+            var list = new List<StatisticChange>();
+            for (var t = start; t + step <= end + TimeSpan.FromSeconds(1); t += step)
+            {
+                var hour = t.LocalDateTime.Hour + t.LocalDateTime.Minute / 60.0;
+                var daylight = Math.Max(0, Math.Sin((hour - 6) / 12 * Math.PI));
+                var household = 0.25 + 0.6 * Math.Exp(-Math.Pow(hour - 8, 2) / 3) + 0.9 * Math.Exp(-Math.Pow(hour - 19, 2) / 4);
+                var perHour = solar ? 2.4 * daylight : returned ? 1.2 * Math.Max(0, daylight - 0.55) : household;
+                list.Add(new StatisticChange(t, t + step, Math.Round(perHour * scale * step.TotalHours, 3)));
+            }
+            map[id] = list;
+        }
+        return Task.FromResult<IReadOnlyDictionary<string, List<StatisticChange>>>(map);
+    }
+
     /// <summary>The demo folder's <c>camera.jpg</c>, for every camera.</summary>
     public async Task<byte[]?> GetCameraImageAsync(string cameraEntity, CancellationToken ct = default)
     {
