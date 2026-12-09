@@ -20,7 +20,8 @@ public class SettingsActivity : Activity
     private AppSettings _settings = null!;
     private EditText _url = null!, _token = null!, _view = null!;
     private Spinner _dashboard = null!;
-    private TextView _status = null!;
+    private TextView _status = null!, _saverStatus = null!, _saverHelp = null!;
+    private LinearLayout _saverButtons = null!;
     private List<DashboardInfo> _dashboards = [];
 
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -54,9 +55,65 @@ public class SettingsActivity : Activity
         _status = new TextView(this) { TextSize = 18 };
         form.AddView(_status);
 
+        // The screensaver: the board while the tablet is idle on its charger.
+        var heading = Label("Screensaver");
+        heading.SetTypeface(null, Android.Graphics.TypefaceStyle.Bold);
+        heading.SetPadding(0, 48, 0, 8);
+        form.AddView(heading);
+        _saverStatus = new TextView(this) { TextSize = 18 };
+        form.AddView(_saverStatus);
+        _saverButtons = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        form.AddView(_saverButtons);
+        _saverHelp = new TextView(this) { TextSize = 16 };
+        _saverHelp.SetTextIsSelectable(true);
+        form.AddView(_saverHelp);
+
         var scroll = new ScrollView(this);
         scroll.AddView(form);
         SetContentView(scroll);
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        ShowScreensaver(); // also after coming back from Android's own screensaver page
+    }
+
+    private void ShowScreensaver()
+    {
+        var state = Screensaver.Read(this);
+        var idle = Screensaver.IdleTime(this);
+        var after = idle is { } t ? $" after {(t.TotalMinutes >= 1 ? $"{t.TotalMinutes:0} min" : $"{t.TotalSeconds:0} s")} untouched" : "";
+        _saverStatus.Text = state switch
+        {
+            Screensaver.State.On => $"On. While the tablet is charging, the board shows{after} instead of the sleep screen. Long-press it to go back to the Supernote.",
+            Screensaver.State.Off => "Off.",
+            Screensaver.State.OtherScreensaver => "Off. Turn it on to show the board while the tablet is idle on its charger.",
+            _ => "Can't read the screensaver settings on this firmware.",
+        };
+
+        _saverButtons.RemoveAllViews();
+        var canSwitch = Screensaver.CanSwitch(this);
+        if (canSwitch)
+        {
+            var on = state == Screensaver.State.On;
+            _saverButtons.AddView(Button(on ? "Turn off" : "Turn on", () =>
+            {
+                if (!Screensaver.Set(this, !on)) _status.Text = "Android refused to change the screensaver settings.";
+                ShowScreensaver();
+            }));
+        }
+        if (state == Screensaver.State.On)
+            _saverButtons.AddView(Button("Try it now", () =>
+            {
+                if (!Screensaver.StartNow(this)) _status.Text = "This firmware can't start the screensaver on demand.";
+            }));
+        if (!canSwitch && Screensaver.HasSystemSettings(this))
+            _saverButtons.AddView(Button("Android screensaver settings", () => Screensaver.TryStart(this, Screensaver.SystemSettingsIntent)));
+
+        _saverHelp.Text = canSwitch
+            ? "The screensaver only starts while charging; on battery the tablet sleeps as usual. The wait is the tablet's own sleep time."
+            : "The Supernote has no screensaver menu. To switch it from here, connect the tablet to a computer with Sideloading on and run this once:\n\n" + Screensaver.GrantCommand;
     }
 
     private TextView Label(string text) => new(this) { Text = text, TextSize = 18 };

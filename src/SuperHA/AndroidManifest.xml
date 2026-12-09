@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.INTERNET" />
+  <!-- Only to switch the screensaver on from Settings. Never granted on install: the owner grants
+       it once over adb (pm grant), since the Supernote has no screensaver menu. -->
+  <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
   <!-- Cleartext is on because most HA installs are reached as http://<lan-ip>:8123. -->
   <application
       android:allowBackup="false"

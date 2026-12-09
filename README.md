@@ -16,7 +16,7 @@ A **Home Assistant dashboard for the Supernote** Nomad (and Manta). When the tab
 
 *Not made by or affiliated with Ratta / Supernote or Nabu Casa / Home Assistant.*
 
-> **Status: v0.9.** Runs in a real HA OS install and on a Nomad: the board, taps, pages, view tabs and the live preview all work. The screensaver mode is still untested on the device. See [Roadmap](#roadmap).
+> **Status: v0.10.** Runs in a real HA OS install and on a Nomad: the board, taps, pages, view tabs, the live preview and the screensaver all work. See [Roadmap](#roadmap).
 
 ## How it works
 
@@ -129,7 +129,7 @@ It answers **Success**. The same command installs updates later, and your settin
    ```
 4. Tap **Connect & list dashboards**, pick the dashboard and the view, then **Save**.
 
-To show the board when the tablet is idle, see [docs/screensaver.md](docs/screensaver.md). To remove the app, uninstall it from the tablet's app list, or run `adb uninstall io.github.uncled1023.superha`.
+To show the board while the tablet is idle on its charger, grant SuperHA one permission over adb and switch on **Screensaver** in its Settings: see [docs/screensaver.md](docs/screensaver.md). To remove the app, uninstall it from the tablet's app list, or run `adb uninstall io.github.uncled1023.superha`.
 
 **Building it yourself** (Windows, with the .NET 10 SDK, Android workload, JDK 17 and Android SDK): `./build.ps1 -Install` builds the APK and installs it on a plugged-in tablet.
 
@@ -153,7 +153,7 @@ To try unreleased add-on changes, run the preview locally against your HA instea
 
 - [x] Run in a real HA OS install
 - [x] Run on a real Nomad
-- [ ] Screensaver mode on a real Nomad
+- [x] Screensaver mode on a real Nomad (while charging)
 - [ ] Preview unsaved edits from the card editor
 - [x] Icons (Material Design Icons, as HA uses)
 - [x] History graphs for `sensor`, `history-graph` and mini-graph-card, plus `weather-forecast`

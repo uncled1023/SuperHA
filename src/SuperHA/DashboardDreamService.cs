@@ -5,9 +5,9 @@ namespace SuperHA;
 /// <summary>
 /// Shows the board as an Android screensaver ("Daydream") when the tablet goes idle.
 ///
-/// Stock Android only starts a dream while charging or docked, and the Supernote firmware has no
-/// screensaver menu, so it has to be switched on over adb (see docs/screensaver.md). Whether
-/// Chauvet honours it is the first thing to verify on a real Nomad.
+/// Android only starts a dream while charging or docked (the Nomad's firmware keeps it that way),
+/// and the Supernote has no screensaver menu, so it's switched on from SuperHA's Settings after a
+/// one-time adb grant, or over adb directly (see docs/screensaver.md). Verified on a Nomad.
 /// </summary>
 [Service(
     Name = "io.github.uncled1023.superha.DashboardDreamService",

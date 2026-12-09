@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0
+
+- **Screensaver, tested on a Nomad.** While the tablet is idle on its charger, it shows the live board instead of the sleep screen: taps work, and a long-press goes back to the Supernote. Settings has a new **Screensaver** section to turn it on, try it, and see how long the tablet waits first. Switching it from the app needs one permission, granted once over adb (the command is shown in Settings and in docs/screensaver.md).
+
 ## 0.9.1
 
 - **The live preview no longer redraws every second.** It was told about every state change in HA, and a real HA changes something about once a second, so an open preview re-rendered constantly. Now it's only told when something on the view it shows changes (and once a minute, for the clock), both beside HA's dashboard and in the add-on's panel. After a tap it refreshes once more, in case the change isn't one the view watches.
