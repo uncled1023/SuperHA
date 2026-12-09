@@ -469,6 +469,10 @@
               "title": "Sources"
             },
             {
+              "type": "energy-distribution",
+              "title": "Energy distribution"
+            },
+            {
               "type": "energy-gas-graph",
               "title": "Gas consumption"
             },

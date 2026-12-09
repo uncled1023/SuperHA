@@ -184,7 +184,8 @@ public sealed class LightCard(JsonElement config) : Card(config)
         var stepTop = rect.Top + t.Pad + DialHeight(rect.Width, t.Pad);
         var stepRow = new SKRect(rect.Left + t.Pad, stepTop, rect.Right - t.Pad, stepTop + StepRow);
         var name = nameOverride ?? state?.FriendlyName ?? entityId ?? "";
-        ctx.TextMiddle(name, cx, stepRow.Bottom + NameRow / 2, 16, Weight.Medium, align: SKTextAlign.Center, maxWidth: rect.Width - 2 * t.Pad);
+        ctx.TextMiddle(name, cx, stepRow.Bottom + NameRow / 2, ctx.Fit(name, 16, 13, Weight.Medium, rect.Width - 2 * t.Pad), Weight.Medium,
+            align: SKTextAlign.Center, maxWidth: rect.Width - 2 * t.Pad);
         if (state is null || !state.IsAvailable)
         {
             ctx.TextMiddle(state is null ? "not found" : "Unavailable", cx, cy, 18, Weight.Medium, t.Soft, SKTextAlign.Center);

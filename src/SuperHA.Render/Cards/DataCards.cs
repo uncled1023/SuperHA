@@ -43,7 +43,9 @@ public sealed class StatisticCard(JsonElement config) : Card(config)
         var top = rect.Top + t.Pad;
 
         if (ctx.Icon(EntityIcons.For(state, Config.Str("icon")), right - 12, top + 13, 24, t.Soft)) right -= 30;
-        ctx.TextMiddle(nameOverride ?? state?.FriendlyName ?? entityId ?? "", left, top + 13, 16, Weight.Medium, t.Soft, maxWidth: right - left);
+        // Shrink a little before cutting the name short: half-width cards are narrow.
+        var name = nameOverride ?? state?.FriendlyName ?? entityId ?? "";
+        ctx.TextMiddle(name, left, top + 13, ctx.Fit(name, 16, 13, Weight.Medium, right - left), Weight.Medium, t.Soft, maxWidth: right - left);
         right = rect.Right - t.Pad;
 
         string value;
@@ -159,7 +161,10 @@ public sealed class StatisticsGraphCard(JsonElement config) : Card(config)
                     if (bars) ctx.Fill(SKRect.Create(left, y + LegendRow / 2 - 6, 22, 12), BarColor(t, i), 2);
                     else Chart.DrawLegendSwatch(ctx, left, y + LegendRow / 2, i);
                 }
-                var value = state is null ? "—" : StateFormatter.Value(state);
+                // Bars of change: the total over the window (a meter's own reading means nothing here). Lines: the value now.
+                var value = bars
+                    ? data[i] is { } rows ? EnergyChart.Amount(rows.Where(r => r.Start >= ctx.Now.AddDays(-Days)).Sum(r => r.Change ?? 0), state?.Unit ?? "") : "…"
+                    : state is null ? "—" : StateFormatter.Value(state);
                 var nameLeft = left + (_entities.Count > 1 ? 30 : 0);
                 ctx.TextMiddle(value, right, y + LegendRow / 2, 15, Weight.Bold, align: SKTextAlign.Right);
                 ctx.TextMiddle(_entities[i].DisplayName(state), nameLeft, y + LegendRow / 2, 15, Weight.Regular,

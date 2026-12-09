@@ -93,6 +93,13 @@ public sealed class RenderContext
         Text(text, x, centerY - (m.Ascent + m.Descent) / 2, size, weight, color, align, maxWidth);
     }
 
+    /// <summary>The largest size from <paramref name="size"/> down to <paramref name="min"/> at which the text fits the width.</summary>
+    public float Fit(string text, float size, float min, Weight weight, float width)
+    {
+        while (size > min && Measure(text, size, weight) > width) size -= 1;
+        return size;
+    }
+
     public List<string> Wrap(string text, float size, Weight weight, float width)
     {
         var font = Theme.Font(size, weight);

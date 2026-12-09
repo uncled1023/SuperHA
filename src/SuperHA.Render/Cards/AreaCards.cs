@@ -102,11 +102,12 @@ public sealed class AreaCard(JsonElement config) : Card(config)
         }
         var textRight = x + 16 - 8;
 
-        ctx.TextMiddle(Config.Str("name") ?? area.Name, textLeft, cy - 10, 16, Weight.Medium, maxWidth: textRight - textLeft);
         var sensors = SensorLine(ctx, area, r.Entities, Strings("sensor_classes", "temperature", "humidity"));
         var alertText = string.Join(", ", alerts.Select(a => AlertWord(a.GetString("device_class")!)));
         var line = string.Join(" · ", new[] { sensors, alertText }.Where(s => s.Length > 0));
-        ctx.TextMiddle(line.Length > 0 ? line : " ", textLeft, cy + 11, 14, Weight.Regular, t.Soft, maxWidth: textRight - textLeft);
+        // No sensors or alerts: the name sits in the middle rather than above an empty line.
+        ctx.TextMiddle(Config.Str("name") ?? area.Name, textLeft, line.Length > 0 ? cy - 10 : cy, 16, Weight.Medium, maxWidth: textRight - textLeft);
+        if (line.Length > 0) ctx.TextMiddle(line, textLeft, cy + 11, 14, Weight.Regular, t.Soft, maxWidth: textRight - textLeft);
 
         var controls = Controls(r.Entities);
         if (controls.Count == 0) return;

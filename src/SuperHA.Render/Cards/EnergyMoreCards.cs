@@ -188,8 +188,20 @@ public static class EnergyChart
 
     public static float TitleSpace(JsonElement config) => config.Str("title") is null ? 0 : TitleHeight;
 
-    public static void Message(RenderContext ctx, SKRect area, string text) =>
-        ctx.TextMiddle(text, area.MidX, area.MidY, 15, Weight.Regular, ctx.Theme.Soft, SKTextAlign.Center, area.Width - 16);
+    /// <summary>A short explanation centred in <paramref name="area"/>, wrapped onto up to three lines.</summary>
+    public static void Message(RenderContext ctx, SKRect area, string text)
+    {
+        var lines = ctx.Wrap(text, 15, Weight.Regular, area.Width - 16).Take(3).ToList();
+        var y = area.MidY - (lines.Count - 1) * 10;
+        foreach (var line in lines)
+        {
+            ctx.TextMiddle(line, area.MidX, y, 15, Weight.Regular, ctx.Theme.Soft, SKTextAlign.Center, area.Width - 16);
+            y += 20;
+        }
+    }
+
+    /// <summary>Height of the body when there's only a message to show (e.g. no gas set up).</summary>
+    public const float MessageHeight = 64;
 }
 
 /// <summary>
@@ -213,7 +225,10 @@ public abstract class EnergyHourlyCard(JsonElement config) : Card(config)
 
     public override float Measure(RenderContext ctx, float width)
     {
-        var lines = ctx.Data.Energy is { Day: not null } e && Missing(e) is null
+        // A source that isn't set up is said in a line or two, not a whole empty chart.
+        if (ctx.Data.Energy is { Day: not null } m && Missing(m) is not null)
+            return ctx.Theme.Pad * 2 + EnergyChart.TitleSpace(Config) + EnergyChart.MessageHeight;
+        var lines = ctx.Data.Energy is { Day: not null } e
             ? EnergyChart.LegendLines(ctx, Legend(ctx, e), width - 2 * ctx.Theme.Pad) : 1;
         return ctx.Theme.Pad * 2 + EnergyChart.TitleSpace(Config) + lines * EnergyChart.LegendRow + 6 + EnergyChart.ChartHeight + EnergyChart.AxisHeight;
     }
@@ -351,8 +366,9 @@ public sealed class EnergyDevicesGraphCard(JsonElement config) : Card(config)
             EnergyChart.Message(ctx, body, "No devices tracked in HA's energy dashboard");
             return;
         }
-        var nameWidth = (right - left) * 0.36f;
         var valueWidth = devices.Max(d => ctx.Measure(EnergyDraw.Kwh(d.Kwh), 13, Weight.Bold)) + 8;
+        // The name column is as wide as the longest name, between a third and a half of the card.
+        var nameWidth = Math.Clamp(devices.Max(d => ctx.Measure(EnergyDraw.DeviceName(ctx, d.Device), 14)) + 4, (right - left) * 0.33f, (right - left) * 0.5f);
         var barLeft = left + nameWidth + 8;
         var barRight = right - valueWidth;
         var max = Math.Max(devices[0].Kwh, 0.001);
@@ -429,32 +445,62 @@ public sealed class EnergySourcesTableCard(JsonElement config) : Card(config)
 
     public override IEnumerable<DataNeed> Needs => [EnergyNeed.Today];
 
-    private sealed record Line(string Icon, string Name, string Amount, double? Cost);
+    /// <param name="Total">A section's total row (drawn bold, with a rule above).</param>
+    private sealed record Line(string Icon, string Name, string Amount, double? Cost, bool Total = false);
 
+    /// <summary>
+    /// HA's table: each statistic under its own name, by kind (solar, battery, grid, gas, water), the
+    /// grid's returned energy and compensation as minus, and a total row for the grid (and for gas or
+    /// water when there's more than one meter).
+    /// </summary>
     private static List<Line> Lines(RenderContext ctx, EnergyState energy)
     {
         var day = energy.Day!;
         var prefs = energy.Prefs;
         var lines = new List<Line>();
-        string Name(string stat, string kind, int count) => count > 1 ? EnergyChart.NameOf(ctx, stat) : kind;
-        foreach (var s in prefs.Solar) lines.Add(new("mdi:solar-power", Name(s, "Solar", prefs.Solar.Count), EnergyDraw.Kwh(day.TotalOf(s)), null));
-        foreach (var s in prefs.BatteryOut) lines.Add(new("mdi:battery-arrow-down", "Battery out", EnergyDraw.Kwh(day.TotalOf(s)), null));
-        foreach (var s in prefs.BatteryIn) lines.Add(new("mdi:battery-arrow-up", "Battery in", EnergyDraw.Kwh(day.TotalOf(s)), null));
-        foreach (var s in prefs.GridIn) lines.Add(new("mdi:transmission-tower-import", Name(s, "Grid", prefs.GridIn.Count), EnergyDraw.Kwh(day.TotalOf(s)), energy.CostOf(s)));
+        // The statistic's entity name, as HA shows it; a statistic with no entity (an external one) gets its kind.
+        string Name(string stat, string kind) => ctx.State(stat)?.FriendlyName ?? kind;
+        foreach (var s in prefs.Solar) lines.Add(new("mdi:solar-power", Name(s, "Solar"), EnergyDraw.Kwh(day.TotalOf(s)), null));
+        foreach (var s in prefs.BatteryOut) lines.Add(new("mdi:battery-arrow-down", Name(s, "Battery out"), EnergyDraw.Kwh(day.TotalOf(s)), null));
+        foreach (var s in prefs.BatteryIn) lines.Add(new("mdi:battery-arrow-up", Name(s, "Battery in"), "−" + EnergyDraw.Kwh(day.TotalOf(s)), null));
+
+        foreach (var s in prefs.GridIn) lines.Add(new("mdi:transmission-tower-import", Name(s, "From the grid"), EnergyDraw.Kwh(day.TotalOf(s)), energy.CostOf(s)));
         foreach (var s in prefs.GridOut)
-            lines.Add(new("mdi:transmission-tower-export", Name(s, "Returned to grid", prefs.GridOut.Count), EnergyDraw.Kwh(day.TotalOf(s)), -energy.CostOf(s)));
-        foreach (var s in prefs.Gas)
-            lines.Add(new("mdi:fire", Name(s, "Gas", prefs.Gas.Count), EnergyChart.Amount(day.TotalOf(s), EnergyChart.UnitOf(ctx, s, "m³")), energy.CostOf(s)));
-        foreach (var s in prefs.Water)
-            lines.Add(new("mdi:water", Name(s, "Water", prefs.Water.Count), EnergyChart.Amount(day.TotalOf(s), EnergyChart.UnitOf(ctx, s, "L")), energy.CostOf(s)));
+            lines.Add(new("mdi:transmission-tower-export", Name(s, "Returned to the grid"), "−" + EnergyDraw.Kwh(day.TotalOf(s)), -energy.CostOf(s)));
+        if (prefs.GridIn.Count + prefs.GridOut.Count > 0)
+        {
+            var net = prefs.GridIn.Sum(day.TotalOf) - prefs.GridOut.Sum(day.TotalOf);
+            var costs = prefs.GridIn.Select(energy.CostOf).Concat(prefs.GridOut.Select(s => -energy.CostOf(s))).Where(c => c is not null).ToList();
+            lines.Add(new("mdi:transmission-tower", "Grid total", (net < 0 ? "−" : "") + EnergyDraw.Kwh(Math.Abs(net)),
+                costs.Count > 0 ? costs.Sum() : null, Total: true));
+        }
+
+        void Meters(IReadOnlyList<string> meters, string icon, string kind, string unit)
+        {
+            foreach (var s in meters)
+                lines.Add(new(icon, Name(s, kind), EnergyChart.Amount(day.TotalOf(s), EnergyChart.UnitOf(ctx, s, unit)), energy.CostOf(s)));
+            if (meters.Count > 1)
+            {
+                var costs = meters.Select(energy.CostOf).Where(c => c is not null).ToList();
+                lines.Add(new(icon, kind + " total", EnergyChart.Amount(meters.Sum(day.TotalOf), EnergyChart.UnitOf(ctx, meters[0], unit)),
+                    costs.Count > 0 ? costs.Sum() : null, Total: true));
+            }
+        }
+        Meters(prefs.Gas, "mdi:fire", "Gas", "m³");
+        Meters(prefs.Water, "mdi:water", "Water", "L");
         return lines;
     }
+
+    private static bool ShowsTotalCost(List<Line> lines) =>
+        lines.Where(l => l.Cost is not null && !l.Total).Select(l => Kind(l.Icon)).Distinct().Count() > 1;
+
+    private static string Kind(string icon) => icon.StartsWith("mdi:transmission", StringComparison.Ordinal) ? "grid" : icon;
 
     public override float Measure(RenderContext ctx, float width)
     {
         if (ctx.Data.Energy is not { Day: not null } e) return ctx.Theme.Pad * 2 + EnergyChart.TitleSpace(Config) + 60;
         var lines = Lines(ctx, e);
-        return ctx.Theme.Pad * 2 + EnergyChart.TitleSpace(Config) + Header + Math.Max(1, lines.Count) * Row + (lines.Any(l => l.Cost is not null) ? Footer : 0);
+        return ctx.Theme.Pad * 2 + EnergyChart.TitleSpace(Config) + Header + Math.Max(1, lines.Count) * Row + (ShowsTotalCost(lines) ? Footer : 0);
     }
 
     public override void Draw(RenderContext ctx, SKRect rect)
@@ -470,7 +516,7 @@ public sealed class EnergySourcesTableCard(JsonElement config) : Card(config)
         var lines = Lines(ctx, energy);
         var costs = lines.Any(l => l.Cost is not null);
         var costRight = right;
-        var amountRight = costs ? right - Math.Max(70, lines.Where(l => l.Cost is not null).Max(l => ctx.Measure(EnergyChart.Money(l.Cost!.Value, energy.Currency), 15, Weight.Medium)) + 20) : right;
+        var amountRight = costs ? right - Math.Max(70, lines.Where(l => l.Cost is not null).Max(l => ctx.Measure(EnergyChart.Money(l.Cost!.Value, energy.Currency), 15, Weight.Bold)) + 20) : right;
 
         ctx.TextMiddle("SOURCE", left, y + 12, 12, Weight.Medium, t.Soft);
         ctx.TextMiddle("ENERGY", amountRight, y + 12, 12, Weight.Medium, t.Soft, SKTextAlign.Right);
@@ -478,13 +524,16 @@ public sealed class EnergySourcesTableCard(JsonElement config) : Card(config)
         y += Header;
         foreach (var line in lines)
         {
-            ctx.Line(left, y, right, y, t.Wash, 1);
+            ctx.Line(left, y, right, y, line.Total ? t.Rule : t.Wash, line.Total ? 1.5f : 1);
             var cy = y + Row / 2;
-            ctx.Icon(line.Icon, left + 11, cy, 20);
+            var weight = line.Total ? Weight.Bold : Weight.Regular;
+            if (!line.Total) ctx.Icon(line.Icon, left + 11, cy, 20);
             var amountWidth = ctx.Measure(line.Amount, 15, Weight.Medium);
-            ctx.TextMiddle(line.Name, left + 28, cy, 15, Weight.Regular, maxWidth: amountRight - amountWidth - left - 40);
-            ctx.TextMiddle(line.Amount, amountRight, cy, 15, Weight.Medium, align: SKTextAlign.Right);
-            if (line.Cost is { } cost) ctx.TextMiddle(EnergyChart.Money(cost, energy.Currency), costRight, cy, 15, Weight.Medium, align: SKTextAlign.Right);
+            var nameLeft = line.Total ? left : left + 28;
+            ctx.TextMiddle(line.Name, nameLeft, cy, 15, weight, maxWidth: amountRight - amountWidth - nameLeft - 12);
+            ctx.TextMiddle(line.Amount, amountRight, cy, 15, line.Total ? Weight.Bold : Weight.Medium, align: SKTextAlign.Right);
+            if (line.Cost is { } cost)
+                ctx.TextMiddle(EnergyChart.Money(cost, energy.Currency), costRight, cy, 15, line.Total ? Weight.Bold : Weight.Medium, align: SKTextAlign.Right);
             y += Row;
         }
         if (lines.Count == 0)
@@ -492,9 +541,10 @@ public sealed class EnergySourcesTableCard(JsonElement config) : Card(config)
             ctx.TextMiddle("No sources set up", left, y + Row / 2, 15, Weight.Regular, t.Soft);
             return;
         }
-        if (!costs) return;
+        // An overall total only when costs come from more than one kind (grid and gas): otherwise the grid total says it.
+        if (!ShowsTotalCost(lines)) return;
         ctx.Line(left, y, right, y, t.Ink, 1.5f);
-        var total = lines.Sum(l => l.Cost ?? 0);
+        var total = lines.Where(l => !l.Total).Sum(l => l.Cost ?? 0);
         ctx.TextMiddle("Total cost today", left, y + Footer / 2, 15, Weight.Bold);
         ctx.TextMiddle(EnergyChart.Money(total, energy.Currency), costRight, y + Footer / 2, 16, Weight.Bold, align: SKTextAlign.Right);
     }
@@ -546,7 +596,7 @@ public sealed class EnergyGaugeCard(JsonElement config) : Card(config)
                 var used = day.FromGrid + Math.Max(0, day.Solar - day.ToGrid);
                 if (used <= 0.001) return (null, "No energy used yet today");
                 var share = Math.Clamp(1 - fossil.Sum() / used, 0, 1);
-                return (new Reading(share, $"{share * 100:0} %", "Low-carbon energy used"), null);
+                return (new Reading(share, $"{share * 100:0} %", "Low-carbon electricity consumed"), null);
             }
             default: // energy-grid-neutrality-gauge
             {
@@ -596,10 +646,14 @@ public sealed class EnergyGaugeCard(JsonElement config) : Card(config)
             ctx.TextMiddle("Returned", rect.Right - t.Pad, y, 12, Weight.Regular, t.Soft, SKTextAlign.Right);
             y += 20;
         }
-        foreach (var line in ctx.Wrap(reading.Caption, 14, Weight.Medium, rect.Width - 2 * t.Pad).Take(2))
+        // Two lines at most: a smaller size before dropping words.
+        var captionSize = 14f;
+        var lines = ctx.Wrap(reading.Caption, captionSize, Weight.Medium, rect.Width - 2 * t.Pad);
+        while (lines.Count > 2 && captionSize > 11) lines = ctx.Wrap(reading.Caption, --captionSize, Weight.Medium, rect.Width - 2 * t.Pad);
+        foreach (var line in lines.Take(2))
         {
-            ctx.TextMiddle(line, cx, y, 14, Weight.Medium, t.Soft, SKTextAlign.Center, rect.Width - 2 * t.Pad);
-            y += 18;
+            ctx.TextMiddle(line, cx, y, captionSize, Weight.Medium, t.Soft, SKTextAlign.Center, rect.Width - 2 * t.Pad);
+            y += captionSize + 4;
         }
     }
 }

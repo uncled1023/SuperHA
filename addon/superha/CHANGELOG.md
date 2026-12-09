@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.1
+
+- **Energy distribution** matches HA's: a low-carbon node above the grid (with CO2 Signal), and gas and water beside the home when they're tracked.
+- **Sources table** matches HA's "Totals": each statistic under its own name, returned energy and compensation as minus, and a grid total row. The overall total cost only appears when costs come from more than one kind (grid and gas).
+- Sankey labels shorten the device name, never the kWh.
+- Devices graph: the name column is as wide as the names need (up to half the card), so similar names stay apart.
+- `statistics-graph` bars show the total over the period in the legend, not the meter's lifetime reading.
+- Names on statistic and light cards shrink a little before they're cut short; an area card without sensors centres its name.
+- Energy graphs for a source you don't have (solar, gas, water, devices) are now a short card saying so, instead of a full-height empty chart, and the message wraps instead of being cut off.
+- The carbon gauge reads "Low-carbon electricity consumed", as HA's does, and gauge captions shrink to fit two lines.
+
 ## 0.8.0
 
 - **The rest of the energy cards**, so every card on HA's energy dashboard now has an e-ink version (today, like the others):

@@ -322,13 +322,13 @@ public sealed class EnergySankeyCard(JsonElement config) : Card(config)
         for (var i = 0; i < sources.Count; i++)
         {
             var (top, height, _) = sourceRows[i];
-            Label(ctx, $"{sources[i].Name}  {EnergyDraw.Kwh(sources[i].Kwh)}", area.Left + Node + 4, sourceTop + top + height / 2,
+            Label(ctx, sources[i].Name, EnergyDraw.Kwh(sources[i].Kwh), area.Left + Node + 4, sourceTop + top + height / 2,
                 SKTextAlign.Left, homeX - area.Left - Node - 8);
         }
         for (var i = 0; i < destinations.Count; i++)
         {
             var (top, height, _) = destRows[i];
-            Label(ctx, $"{destinations[i].Name}  {EnergyDraw.Kwh(destinations[i].Kwh)}", destX - 6, destTop + top + height / 2,
+            Label(ctx, destinations[i].Name, EnergyDraw.Kwh(destinations[i].Kwh), destX - 6, destTop + top + height / 2,
                 SKTextAlign.Right, destX - homeX - Node - 24);
         }
 
@@ -352,29 +352,33 @@ public sealed class EnergySankeyCard(JsonElement config) : Card(config)
         ctx.Canvas.DrawPath(path, paint);
     }
 
-    /// <summary>A label on a white pill so it stays readable over the bands.</summary>
-    private static void Label(RenderContext ctx, string text, float x, float cy, SKTextAlign align, float maxWidth, bool bold = false)
+    /// <summary>"Name  9.3 kWh" on a white pill, readable over the bands. When it's too long the name is shortened, never the value.</summary>
+    private static void Label(RenderContext ctx, string name, string value, float x, float cy, SKTextAlign align, float maxWidth)
     {
-        var weight = bold ? Weight.Bold : Weight.Medium;
-        var width = Math.Min(ctx.Measure(text, 13, weight), Math.Max(20, maxWidth)) + 10;
+        const float gap = 6;
+        var valueWidth = ctx.Measure(value, 13, Weight.Bold);
+        var nameWidth = Math.Min(ctx.Measure(name, 13, Weight.Medium), Math.Max(24, maxWidth - valueWidth - gap));
+        var width = nameWidth + gap + valueWidth + 10;
         var leftEdge = align switch { SKTextAlign.Right => x - width, SKTextAlign.Center => x - width / 2, _ => x };
         ctx.Fill(new SKRect(leftEdge, cy - 10, leftEdge + width, cy + 10), ctx.Theme.Paper, 6);
-        ctx.TextMiddle(text, leftEdge + 5, cy, 13, weight, maxWidth: width - 10);
+        ctx.TextMiddle(name, leftEdge + 5, cy, 13, Weight.Medium, maxWidth: nameWidth);
+        ctx.TextMiddle(value, leftEdge + 5 + nameWidth + gap, cy, 13, Weight.Bold);
     }
 }
 
 /// <summary>
 /// <c>type: energy-distribution</c>: grid, solar and battery around the home, each with today's kWh,
-/// and arrows showing which way energy flowed.
+/// and arrows showing which way energy flowed. As in HA, a low-carbon node sits above the grid when
+/// CO2 Signal is set up, and gas and water sit beside the home when they're tracked.
 /// </summary>
 public sealed class EnergyDistributionCard(JsonElement config) : Card(config)
 {
-    private const float TitleHeight = 44, Radius = 38;
+    private const float TitleHeight = 44, Radius = 38, LabelRoom = 20, BodyHeight = 330;
 
     public override IEnumerable<DataNeed> Needs => [EnergyNeed.Today];
 
     public override float Measure(RenderContext ctx, float width) =>
-        ctx.Theme.Pad * 2 + (Config.Str("title") is null ? 0 : TitleHeight) + 300;
+        ctx.Theme.Pad * 2 + (Config.Str("title") is null ? 0 : TitleHeight) + BodyHeight;
 
     public override void Draw(RenderContext ctx, SKRect rect)
     {
@@ -390,25 +394,48 @@ public sealed class EnergyDistributionCard(JsonElement config) : Card(config)
         }
         var area = new SKRect(left, y, right, rect.Bottom - t.Pad);
         if (!EnergyDraw.Ready(ctx, area, out var day)) return;
+        var energy = ctx.Data.Energy!;
+        var prefs = energy.Prefs;
 
+        // Three rows: top nodes (label above), the grid and home, bottom nodes (label below).
+        var top = area.Top + LabelRoom + Radius;
+        var bottom = area.Bottom - LabelRoom - Radius;
         var cy = area.MidY;
         var grid = new SKPoint(area.Left + Radius + 4, cy);
         var home = new SKPoint(area.Right - Radius - 4, cy);
-        var solar = new SKPoint(area.MidX, area.Top + Radius + 4);
-        var battery = new SKPoint(area.MidX, area.Bottom - Radius - 4);
+        var solar = new SKPoint(area.MidX, top);
+        var battery = new SKPoint(area.MidX, bottom);
+        var lowCarbon = new SKPoint(grid.X, top);
+        var gas = new SKPoint(home.X, top);
+        var water = new SKPoint(home.X, bottom);
+        var fossil = energy.FossilHours?.Sum();
+        var hasGas = prefs.Gas.Count > 0;
+        var hasWater = prefs.Water.Count > 0;
 
         Arrow(ctx, grid, home, day.FromGrid, below: false);
         if (day.HasReturn && day.ToGrid > 0.001) Arrow(ctx, home, grid, day.ToGrid, below: true);
         if (day.HasSolar) Arrow(ctx, solar, home, day.SolarUsed, below: false);
         if (day.HasBattery) Arrow(ctx, battery, home, day.BatteryOut, below: true);
+        if (fossil is not null) Link(ctx, lowCarbon, grid);
+        if (hasGas) Arrow(ctx, gas, home, prefs.Gas.Sum(day.TotalOf), below: false);
+        if (hasWater) Arrow(ctx, water, home, prefs.Water.Sum(day.TotalOf), below: false);
 
-        Node(ctx, grid, "mdi:transmission-tower", "Grid", day.FromGrid, filled: false);
-        Node(ctx, home, "mdi:home", "Home", day.Consumption, filled: true);
-        if (day.HasSolar) Node(ctx, solar, "mdi:solar-power", "Solar", day.Solar, filled: false);
-        if (day.HasBattery) Node(ctx, battery, "mdi:battery", "Battery", day.BatteryOut, filled: false);
+        Node(ctx, grid, "mdi:transmission-tower", "Grid", EnergyDraw.Kwh(day.FromGrid), filled: false, labelAbove: false);
+        Node(ctx, home, "mdi:home", "Home", EnergyDraw.Kwh(day.Consumption), filled: true, labelAbove: false, labelBeside: hasWater);
+        if (day.HasSolar) Node(ctx, solar, "mdi:solar-power", "Solar", EnergyDraw.Kwh(day.Solar), filled: false, labelAbove: true);
+        if (day.HasBattery) Node(ctx, battery, "mdi:battery", "Battery", EnergyDraw.Kwh(day.BatteryOut), filled: false, labelAbove: false);
+        if (fossil is { } f)
+            Node(ctx, lowCarbon, "mdi:leaf", "Low-carbon", EnergyDraw.Kwh(Math.Max(0, day.FromGrid - f)), filled: false, labelAbove: true);
+        if (hasGas)
+            Node(ctx, gas, "mdi:fire", "Gas", EnergyChart.Amount(prefs.Gas.Sum(day.TotalOf), EnergyChart.UnitOf(ctx, prefs.Gas[0], "m³")),
+                filled: false, labelAbove: true);
+        if (hasWater)
+            Node(ctx, water, "mdi:water", "Water", EnergyChart.Amount(prefs.Water.Sum(day.TotalOf), EnergyChart.UnitOf(ctx, prefs.Water[0], "L")),
+                filled: false, labelAbove: false);
     }
 
-    private static void Node(RenderContext ctx, SKPoint c, string icon, string name, double kwh, bool filled)
+    /// <param name="labelBeside">Label to the lower left instead of underneath (the water arrow comes up from below).</param>
+    private static void Node(RenderContext ctx, SKPoint c, string icon, string name, string value, bool filled, bool labelAbove, bool labelBeside = false)
     {
         var t = ctx.Theme;
         ctx.Circle(c.X, c.Y, Radius, t.Paper, filled: true);
@@ -416,8 +443,21 @@ public sealed class EnergyDistributionCard(JsonElement config) : Card(config)
         else ctx.Circle(c.X, c.Y, Radius, t.Ink, filled: false, strokeWidth: 3);
         var fg = filled ? t.Paper : t.Ink;
         ctx.Icon(icon, c.X, c.Y - 12, 24, fg);
-        ctx.TextMiddle(EnergyDraw.Kwh(kwh), c.X, c.Y + 14, 13, Weight.Bold, fg, SKTextAlign.Center, Radius * 2 - 6);
-        ctx.TextMiddle(name, c.X, c.Y + Radius + 14, 13, Weight.Medium, t.Soft, SKTextAlign.Center);
+        ctx.TextMiddle(value, c.X, c.Y + 14, 13, Weight.Bold, fg, SKTextAlign.Center, Radius * 2 - 6);
+        if (labelBeside) ctx.TextMiddle(name, c.X - Radius - 8, c.Y + Radius - 6, 13, Weight.Medium, t.Soft, SKTextAlign.Right);
+        else ctx.TextMiddle(name, c.X, labelAbove ? c.Y - Radius - 11 : c.Y + Radius + 13, 13, Weight.Medium, t.Soft, SKTextAlign.Center);
+    }
+
+    /// <summary>A plain line between two nodes (low-carbon is part of the grid's energy, not a flow of its own).</summary>
+    private static void Link(RenderContext ctx, SKPoint a, SKPoint b)
+    {
+        var dx = b.X - a.X;
+        var dy = b.Y - a.Y;
+        var length = MathF.Sqrt(dx * dx + dy * dy);
+        if (length <= 2 * Radius) return;
+        var ux = dx / length;
+        var uy = dy / length;
+        ctx.Line(a.X + ux * Radius, a.Y + uy * Radius, b.X - ux * Radius, b.Y - uy * Radius, ctx.Theme.Ink, 2.5f);
     }
 
     private static void Arrow(RenderContext ctx, SKPoint from, SKPoint to, double kwh, bool below)
@@ -434,6 +474,7 @@ public sealed class EnergyDistributionCard(JsonElement config) : Card(config)
         var ny = ux * offset;
         var a = new SKPoint(from.X + ux * (Radius + 4) + nx, from.Y + uy * (Radius + 4) + ny);
         var b = new SKPoint(to.X - ux * (Radius + 10) + nx, to.Y - uy * (Radius + 10) + ny);
+        if ((b.X - a.X) * ux + (b.Y - a.Y) * uy < 8) return; // nodes too close for an arrow
         ctx.Line(a.X, a.Y, b.X, b.Y, t.Ink, 2.5f);
         // Arrowhead.
         var head = 10f;

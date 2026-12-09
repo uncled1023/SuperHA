@@ -161,4 +161,18 @@ public class EnergyMoreTests
         Assert.Equal(0, hours[12], 3); // entry c isn't one of this home's forecasts
         Assert.Null(DataCache.SolarForecastHours(json, ["nope"], today));
     }
+
+    [Fact]
+    public void HourlyCards_ForASourceThatIsntSetUp_AreShort()
+    {
+        var gridOnly = State(5, 0, 0, hasSolar: false, hasReturn: false);
+        var data = new RenderData(new Dictionary<string, IReadOnlyList<CalendarEvent>>(), energy: gridOnly);
+        using var bitmap = new SkiaSharp.SKBitmap(400, 800);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        var ctx = new RenderContext(canvas, 1, _ => null, Now) { Data = data };
+        var gas = CardFactory.Create(Json("""{"type":"energy-gas-graph","title":"Gas"}"""));
+        var usage = CardFactory.Create(Json("""{"type":"energy-usage-graph","title":"Usage"}"""));
+        Assert.True(gas.Measure(ctx, 340) < usage.Measure(ctx, 340) / 2);
+        gas.Draw(ctx, new SkiaSharp.SKRect(0, 0, 340, gas.Measure(ctx, 340)));
+    }
 }
