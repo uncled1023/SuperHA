@@ -10,6 +10,7 @@ namespace SuperHA.Core.HomeAssistant;
 /// <c>dashboard-default.json</c> is the default dashboard.
 /// </summary>
 [System.Text.Json.Serialization.JsonSerializable(typeof(double))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(string))]
 internal sealed partial class DemoJson : System.Text.Json.Serialization.JsonSerializerContext;
 
 public sealed class DemoSource(string folder) : IDashboardSource
@@ -116,7 +117,7 @@ public sealed class DemoSource(string folder) : IDashboardSource
     /// flip a few times. Seeded by entity id, so previews don't change between runs.
     /// </summary>
     public Task<IReadOnlyDictionary<string, List<HistoryPoint>>> GetHistoryAsync(IReadOnlyCollection<string> entityIds,
-        DateTimeOffset start, DateTimeOffset end, CancellationToken ct = default)
+        DateTimeOffset start, DateTimeOffset end, bool withAttributes = false, CancellationToken ct = default)
     {
         var map = new Dictionary<string, List<HistoryPoint>>();
         foreach (var id in entityIds)
@@ -126,7 +127,22 @@ public sealed class DemoSource(string folder) : IDashboardSource
             var points = new List<HistoryPoint>();
             var step = TimeSpan.FromMinutes(15);
             var steps = (int)((end - start) / step);
-            if (state.NumericState is { } current)
+            if (state.Domain == "climate")
+            {
+                // A thermostat: current temperature drifting around the targets, heating in bursts.
+                var target = state.GetNumber("temperature") ?? state.GetNumber("target_temp_low") ?? 20;
+                for (var i = 0; i <= steps; i++)
+                {
+                    var current = target - 1.5 + Math.Sin(i * Math.PI * 2 / 40) * 1.5;
+                    var attributes = new Dictionary<string, JsonElement>(state.Attributes)
+                    {
+                        ["current_temperature"] = JsonSerializer.SerializeToElement(Math.Round(current, 1), DemoJson.Default.Double),
+                        ["hvac_action"] = JsonSerializer.SerializeToElement(current < target - 0.5 ? "heating" : "idle", DemoJson.Default.String),
+                    };
+                    points.Add(new HistoryPoint(start + step * i, state.State, attributes));
+                }
+            }
+            else if (state.NumericState is { } current)
             {
                 var swing = Math.Max(Math.Abs(current) * 0.25, 1);
                 var phase = random.NextDouble() * Math.PI * 2;

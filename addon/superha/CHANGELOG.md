@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1
+
+- **History graph matches HA.** Thermostats (`climate`, `water_heater`) get their own chart of current temperature and targets, with heating shaded grey and cooling hatched, instead of an on/off strip. Their history is fetched with attributes. Lines are drawn as steps (a value holds until the next reading), as HA does, and charts follow the order the entities are listed.
+- Sankey: rows grow to fit their band and the card sizes itself to match, so a large share (like "Untracked") no longer spills out of the card. Bands are drawn before labels, so no label is covered.
+
 ## 0.6.0
 
 - **Energy cards**, from HA's energy dashboard settings and statistics (today, hour by hour, including the hour under way):

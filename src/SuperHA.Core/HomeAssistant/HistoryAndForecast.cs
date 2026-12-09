@@ -3,11 +3,18 @@ using System.Text.Json;
 
 namespace SuperHA.Core.HomeAssistant;
 
-/// <summary>One recorded state of an entity.</summary>
-public sealed record HistoryPoint(DateTimeOffset Time, string State)
+/// <summary>One recorded state of an entity, with its attributes when they were asked for.</summary>
+public sealed record HistoryPoint(DateTimeOffset Time, string State, IReadOnlyDictionary<string, JsonElement>? Attributes = null)
 {
     public double? Value =>
         double.TryParse(State, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
+
+    /// <summary>A numeric attribute (e.g. a thermostat's <c>current_temperature</c>).</summary>
+    public double? Number(string attribute) =>
+        Attributes is not null && Attributes.TryGetValue(attribute, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
+
+    public string? Text(string attribute) =>
+        Attributes is not null && Attributes.TryGetValue(attribute, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     /// <summary>
     /// Parses a <c>history/history_during_period</c> result. Handles the compact form
@@ -20,13 +27,17 @@ public sealed record HistoryPoint(DateTimeOffset Time, string State)
         foreach (var entity in result.EnumerateObject())
         {
             var points = new List<HistoryPoint>();
+            Dictionary<string, JsonElement>? last = null;
             if (entity.Value.ValueKind == JsonValueKind.Array)
             {
                 foreach (var p in entity.Value.EnumerateArray())
                 {
                     var state = p.TryGetProperty("s", out var s) ? s.GetString() : p.TryGetProperty("state", out var st) ? st.GetString() : null;
                     if (state is null || !TryTime(p, out var time)) continue;
-                    points.Add(new HistoryPoint(time, state));
+                    // Attributes ("a" compact, "attributes" full) may be left out when unchanged: carry the last ones forward.
+                    if ((p.TryGetProperty("a", out var a) || p.TryGetProperty("attributes", out a)) && a.ValueKind == JsonValueKind.Object)
+                        last = a.EnumerateObject().ToDictionary(x => x.Name, x => x.Value.Clone());
+                    points.Add(new HistoryPoint(time, state, last));
                 }
             }
             points.Sort((a, b) => a.Time.CompareTo(b.Time));

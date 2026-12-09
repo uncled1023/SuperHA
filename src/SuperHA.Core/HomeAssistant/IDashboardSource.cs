@@ -33,9 +33,12 @@ public interface IDashboardSource : IAsyncDisposable
     Task<IReadOnlyList<CalendarEvent>> GetCalendarEventsAsync(IReadOnlyCollection<string> calendars, DateTimeOffset start,
         DateTimeOffset end, CancellationToken ct = default);
 
-    /// <summary>Recorded states of these entities between two times (<c>history/history_during_period</c>).</summary>
+    /// <summary>
+    /// Recorded states of these entities between two times (<c>history/history_during_period</c>).
+    /// With <paramref name="withAttributes"/> every point carries its attributes (heavier; for thermostats).
+    /// </summary>
     Task<IReadOnlyDictionary<string, List<HistoryPoint>>> GetHistoryAsync(IReadOnlyCollection<string> entityIds,
-        DateTimeOffset start, DateTimeOffset end, CancellationToken ct = default);
+        DateTimeOffset start, DateTimeOffset end, bool withAttributes = false, CancellationToken ct = default);
 
     /// <summary>A weather entity's forecast (<c>weather.get_forecasts</c>); <paramref name="type"/> is daily, hourly or twice_daily.</summary>
     Task<IReadOnlyList<ForecastItem>> GetForecastAsync(string weatherEntity, string type, CancellationToken ct = default);

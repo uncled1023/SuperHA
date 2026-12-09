@@ -198,7 +198,7 @@ public sealed class EnergyUsageCard(JsonElement config) : Card(config)
 /// </summary>
 public sealed class EnergySankeyCard(JsonElement config) : Card(config)
 {
-    private const float TitleHeight = 44, Row = 30, Node = 10, MaxDeviceRows = 10, FooterHeight = 28;
+    private const float TitleHeight = 44, Row = 28, RowGap = 4, Node = 10, MaxDeviceRows = 10, FooterHeight = 28, HomeHeight = 220;
 
     public override IEnumerable<DataNeed> Needs => [EnergyNeed.Today];
 
@@ -220,10 +220,36 @@ public sealed class EnergySankeyCard(JsonElement config) : Card(config)
         return shown;
     }
 
+    /// <summary>
+    /// Rows for one side: each as tall as its band (energy share of the home node) but at least
+    /// one text line, so small devices stay readable and big ones never overflow.
+    /// </summary>
+    private static List<(float Top, float Height, float Band)> Rows(IEnumerable<double> kwh, float top)
+    {
+        var values = kwh.ToList();
+        var total = Math.Max(values.Sum(), 0.001);
+        var rows = new List<(float, float, float)>();
+        var y = top;
+        foreach (var v in values)
+        {
+            var band = (float)(v / total) * HomeHeight;
+            var height = Math.Max(band, Row);
+            rows.Add((y, height, band));
+            y += height + RowGap;
+        }
+        return rows;
+    }
+
+    private static float Extent(List<(float Top, float Height, float Band)> rows) =>
+        rows.Count == 0 ? 0 : rows[^1].Top + rows[^1].Height - rows[0].Top;
+
+    private float BodyHeight(RenderContext ctx, EnergyDay day) =>
+        Math.Max(HomeHeight, Math.Max(Extent(Rows(Sources(day).Select(s => s.Kwh), 0)), Extent(Rows(Destinations(ctx, day).Select(d => d.Kwh), 0))));
+
     public override float Measure(RenderContext ctx, float width)
     {
-        var rows = ctx.Data.Energy?.Day is { } day ? Math.Max(Destinations(ctx, day).Count, Math.Max(Sources(day).Count, 3)) : 3;
-        return ctx.Theme.Pad * 2 + (Config.Str("title") is null ? 0 : TitleHeight) + rows * Row + FooterHeight;
+        var body = ctx.Data.Energy?.Day is { Consumption: > 0.001 } day ? BodyHeight(ctx, day) : 80;
+        return ctx.Theme.Pad * 2 + (Config.Str("title") is null ? 0 : TitleHeight) + body + FooterHeight;
     }
 
     public override void Draw(RenderContext ctx, SKRect rect)
@@ -249,45 +275,61 @@ public sealed class EnergySankeyCard(JsonElement config) : Card(config)
 
         var sources = Sources(day);
         var destinations = Destinations(ctx, day);
+        var body = BodyHeight(ctx, day);
         var homeX = area.Left + area.Width * 0.38f;
         var destX = area.Right - Node;
+        var homeTop = area.Top + (body - HomeHeight) / 2;
 
-        // The home node spans the height. Each side gets its own scale, because meters rarely agree:
-        // tracked devices can add up to more (or less) than the measured consumption.
-        var homeTop = area.Top + 4;
-        var homeHeight = area.Height - 8;
-        var inScale = homeHeight / (float)Math.Max(sources.Sum(s => s.Kwh), 0.001);
-        var outScale = homeHeight / (float)Math.Max(destinations.Sum(d => d.Kwh), 0.001);
-        ctx.Fill(new SKRect(homeX, homeTop, homeX + Node, homeTop + homeHeight), t.Ink);
+        // Each column is centred in the body.
+        var sourceRows = Rows(sources.Select(s => s.Kwh), 0);
+        var destRows = Rows(destinations.Select(d => d.Kwh), 0);
+        var sourceTop = area.Top + (body - Extent(sourceRows)) / 2;
+        var destTop = area.Top + (body - Extent(destRows)) / 2;
 
-        // Sources on the left, in rows; bands into the home node's left side.
-        var sourceRow = area.Height / Math.Max(sources.Count, 1);
+        // 1. Bands, all first, so no band covers a label.
         var inY = homeTop;
         for (var i = 0; i < sources.Count; i++)
         {
-            var (name, kwh, fill) = sources[i];
-            var h = (float)kwh * inScale;
-            var nodeTop = area.Top + i * sourceRow + (sourceRow - h) / 2;
-            Band(ctx, area.Left + Node, nodeTop, h, homeX, inY, h);
-            EnergyDraw.Fill(ctx, new SKRect(area.Left, nodeTop, area.Left + Node, nodeTop + h), fill);
-            ctx.Stroke(new SKRect(area.Left, nodeTop, area.Left + Node, nodeTop + Math.Max(h, 1)), t.Ink, 1);
-            Label(ctx, $"{name}  {EnergyDraw.Kwh(kwh)}", area.Left + Node + 4, nodeTop + h / 2, SKTextAlign.Left, homeX - area.Left - Node - 8);
-            inY += h;
+            var (top, height, band) = sourceRows[i];
+            Band(ctx, area.Left + Node, sourceTop + top + (height - band) / 2, band, homeX, inY, band);
+            inY += band;
         }
-
-        // Destinations on the right, one row each; bands out of the home node's right side.
         var outY = homeTop;
-        var rowHeight = area.Height / Math.Max(destinations.Count, 1);
         for (var i = 0; i < destinations.Count; i++)
         {
-            var (name, kwh) = destinations[i];
-            var h = Math.Max((float)kwh * outScale, 1);
-            var rowTop = area.Top + i * rowHeight;
-            var nodeTop = rowTop + (rowHeight - h) / 2;
-            Band(ctx, homeX + Node, outY, (float)kwh * outScale, destX, nodeTop, h);
-            ctx.Fill(new SKRect(destX, nodeTop, destX + Node, nodeTop + h), name == "Untracked" ? t.Rule : t.Ink);
-            Label(ctx, $"{name}  {EnergyDraw.Kwh(kwh)}", destX - 6, rowTop + rowHeight / 2, SKTextAlign.Right, destX - homeX - Node - 24);
-            outY += (float)kwh * outScale;
+            var (top, height, band) = destRows[i];
+            Band(ctx, homeX + Node, outY, band, destX, destTop + top + (height - band) / 2, band);
+            outY += band;
+        }
+
+        // 2. Nodes.
+        ctx.Fill(new SKRect(homeX, homeTop, homeX + Node, homeTop + HomeHeight), t.Ink);
+        for (var i = 0; i < sources.Count; i++)
+        {
+            var (top, height, band) = sourceRows[i];
+            var node = new SKRect(area.Left, sourceTop + top + (height - band) / 2, area.Left + Node, sourceTop + top + (height + band) / 2);
+            EnergyDraw.Fill(ctx, node, sources[i].Fill);
+            ctx.Stroke(node, t.Ink, 1);
+        }
+        for (var i = 0; i < destinations.Count; i++)
+        {
+            var (top, height, band) = destRows[i];
+            var node = new SKRect(destX, destTop + top + (height - Math.Max(band, 1)) / 2, destX + Node, destTop + top + (height + Math.Max(band, 1)) / 2);
+            ctx.Fill(node, destinations[i].Name == "Untracked" ? t.Rule : t.Ink);
+        }
+
+        // 3. Labels on top.
+        for (var i = 0; i < sources.Count; i++)
+        {
+            var (top, height, _) = sourceRows[i];
+            Label(ctx, $"{sources[i].Name}  {EnergyDraw.Kwh(sources[i].Kwh)}", area.Left + Node + 4, sourceTop + top + height / 2,
+                SKTextAlign.Left, homeX - area.Left - Node - 8);
+        }
+        for (var i = 0; i < destinations.Count; i++)
+        {
+            var (top, height, _) = destRows[i];
+            Label(ctx, $"{destinations[i].Name}  {EnergyDraw.Kwh(destinations[i].Kwh)}", destX - 6, destTop + top + height / 2,
+                SKTextAlign.Right, destX - homeX - Node - 24);
         }
 
         ctx.TextMiddle($"Home used {EnergyDraw.Kwh(total)} today", rect.MidX, rect.Bottom - t.Pad - FooterHeight / 2 + 2, 14, Weight.Bold,

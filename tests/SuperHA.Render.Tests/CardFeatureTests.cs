@@ -206,4 +206,29 @@ public class CardFeatureTests
         Assert.Equal(6, day.Devices.Count);
         foreach (var card in view.Cards) Draw(card, source.States.Get, data, 680);
     }
+
+    [Fact]
+    public void Sankey_StaysInsideItsCard_WhenUntrackedDominates()
+    {
+        var today = DateTime.Today;
+        var hours = Enumerable.Range(0, 24).Select(h => new EnergyHour(new DateTimeOffset(today.AddHours(h)), h == 10 ? 43.2 : 0, 0, 0, 0, 0)).ToList();
+        double[] kwh = [8.1, 4.5, 2.2, 0.9, 0.8, 0.8, 0.8, 0.5, 0.4, 0.3, 0.2];
+        var devices = kwh.Select((k, i) => (new EnergyDevice($"sensor.d{i}", $"Device {i}", null), k)).ToList();
+        var day = new EnergyDay(today, hours, devices, false, false, false);
+        var data = new RenderData(new Dictionary<string, IReadOnlyList<CalendarEvent>>(),
+            energy: new EnergyState(EnergyPrefs.Parse(Json("{}")), day, Now));
+
+        using var bitmap = new SKBitmap(700, 1400, SKColorType.Gray8, SKAlphaType.Opaque);
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(SKColors.White);
+        var ctx = new RenderContext(canvas, 1, _ => null, Now) { Data = data };
+        var card = CardFactory.Create(Json("""{"type":"energy-sankey","title":"Where the power goes"}"""));
+        var height = card.Measure(ctx, 680);
+        card.Draw(ctx, new SKRect(0, 0, 680, height));
+
+        Assert.True(day.Untracked > day.Consumption / 2);
+        var below = Enumerable.Range((int)height + 2, 200).SelectMany(y => Enumerable.Range(0, 700).Select(x => bitmap.GetPixel(x, y).Red));
+        Assert.All(below, red => Assert.Equal(255, red)); // nothing drawn under the card
+    }
 }
+

@@ -171,7 +171,7 @@ public sealed class HaConnection : IDashboardSource
     }
 
     public async Task<IReadOnlyDictionary<string, List<HistoryPoint>>> GetHistoryAsync(IReadOnlyCollection<string> entityIds,
-        DateTimeOffset start, DateTimeOffset end, CancellationToken ct = default)
+        DateTimeOffset start, DateTimeOffset end, bool withAttributes = false, CancellationToken ct = default)
     {
         if (entityIds.Count == 0) return new Dictionary<string, List<HistoryPoint>>();
         var result = await RequireClient().CommandAsync(new JsonObject
@@ -180,8 +180,9 @@ public sealed class HaConnection : IDashboardSource
             ["start_time"] = start.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture),
             ["end_time"] = end.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture),
             ["entity_ids"] = new JsonArray(entityIds.Select(id => (JsonNode)JsonValue.Create(id)!).ToArray()),
-            ["minimal_response"] = true,
-            ["no_attributes"] = true,
+            // minimal_response drops attributes from all but the first and last point, so it's off when they're wanted.
+            ["minimal_response"] = !withAttributes,
+            ["no_attributes"] = !withAttributes,
             ["significant_changes_only"] = false,
         }, ct).ConfigureAwait(false);
         return HistoryPoint.ParseHistory(result);

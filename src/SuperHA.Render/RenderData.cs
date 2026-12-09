@@ -13,7 +13,8 @@ public abstract record DataNeed;
 public sealed record CalendarNeed(IReadOnlyList<string> Calendars, int Days) : DataNeed;
 
 /// <param name="Hours">How far back.</param>
-public sealed record HistoryNeed(IReadOnlyList<string> Entities, double Hours) : DataNeed;
+/// <param name="WithAttributes">Points carry attributes (thermostats' temperatures and heating).</param>
+public sealed record HistoryNeed(IReadOnlyList<string> Entities, double Hours, bool WithAttributes = false) : DataNeed;
 
 /// <param name="Type">daily, hourly or twice_daily.</param>
 public sealed record ForecastNeed(string Entity, string Type) : DataNeed;
@@ -92,7 +93,7 @@ public sealed class DataCache
     private const int CameraMaxWidth = 1200;
 
     private readonly ConcurrentDictionary<string, (DateTimeOffset Fetched, int Days, IReadOnlyList<CalendarEvent> Events)> _calendars = new();
-    private readonly ConcurrentDictionary<string, (DateTimeOffset Fetched, double Hours, IReadOnlyList<HistoryPoint> Points)> _history = new();
+    private readonly ConcurrentDictionary<string, (DateTimeOffset Fetched, double Hours, IReadOnlyList<HistoryPoint> Points, bool WithAttributes)> _history = new();
     private readonly ConcurrentDictionary<string, (DateTimeOffset Fetched, IReadOnlyList<ForecastItem> Items)> _forecasts = new();
     private readonly ConcurrentDictionary<string, CameraStill> _cameras = new();
     private EnergyState? _energy;
@@ -155,15 +156,22 @@ public sealed class DataCache
     {
         if (needs.Count == 0) return;
         var hours = needs.Max(n => n.Hours);
+        var withAttributes = needs.Where(n => n.WithAttributes).SelectMany(n => n.Entities).ToHashSet();
         var stale = needs.SelectMany(n => n.Entities).Distinct()
-            .Where(id => !_history.TryGetValue(id, out var h) || now - h.Fetched > HistoryAge || h.Hours < hours).ToList();
+            .Where(id => !_history.TryGetValue(id, out var h) || now - h.Fetched > HistoryAge || h.Hours < hours
+                         || (withAttributes.Contains(id) && !h.WithAttributes))
+            .ToList();
         if (stale.Count == 0) return;
-        await Guard(async () =>
+        foreach (var group in stale.GroupBy(withAttributes.Contains))
         {
-            var history = await source.GetHistoryAsync(stale, now.AddHours(-hours), now, ct).ConfigureAwait(false);
-            lock (_historyGate)
-                foreach (var id in stale) _history[id] = (now, hours, history.TryGetValue(id, out var p) ? p : []);
-        }).ConfigureAwait(false);
+            var ids = group.ToList();
+            await Guard(async () =>
+            {
+                var history = await source.GetHistoryAsync(ids, now.AddHours(-hours), now, group.Key, ct).ConfigureAwait(false);
+                lock (_historyGate)
+                    foreach (var id in ids) _history[id] = (now, hours, history.TryGetValue(id, out var p) ? p : [], group.Key);
+            }).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Adds a live state to an entity's cached history (if it has one), dropping points older than its window.</summary>
@@ -180,7 +188,7 @@ public sealed class DataCache
             var firstInWindow = cached.Points.ToList().FindIndex(p => p.Time >= cutoff);
             var from = firstInWindow <= 0 ? 0 : firstInWindow - 1;
             for (var i = from; i < cached.Points.Count; i++) points.Add(cached.Points[i]);
-            points.Add(new HistoryPoint(time, state.State));
+            points.Add(new HistoryPoint(time, state.State, cached.WithAttributes ? state.Attributes : null));
             _history[state.EntityId] = cached with { Points = points };
         }
     }

@@ -162,6 +162,36 @@ public class HaConnectionTests
     }
 
     [Fact]
+    public void HistoryAttributes_AreParsed_AndCarriedForwardWhenLeftOut()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""
+            {"climate.nest":[
+              {"s":"heat_cool","a":{"current_temperature":68,"hvac_action":"heating"},"lu":1765180800},
+              {"s":"heat_cool","lu":1765184400},
+              {"s":"heat_cool","a":{"current_temperature":69,"hvac_action":"idle"},"lu":1765188000}]}
+            """);
+        var points = HistoryPoint.ParseHistory(doc.RootElement)["climate.nest"];
+        Assert.Equal([68.0, 68.0, 69.0], points.Select(p => p.Number("current_temperature")!.Value));
+        Assert.Equal(["heating", "heating", "idle"], points.Select(p => p.Text("hvac_action")));
+    }
+
+    [Fact]
+    public async Task HistoryWithAttributes_TurnsOffMinimalResponse()
+    {
+        await using var ha = new FakeHomeAssistant();
+        await using var connection = new HaConnection(Ws(ha), ha.Token);
+        await connection.StartAsync();
+        await connection.WaitConnectedAsync(TimeSpan.FromSeconds(5));
+
+        var now = DateTimeOffset.UtcNow;
+        await connection.GetHistoryAsync(["climate.nest"], now.AddHours(-1), now, withAttributes: true);
+
+        var request = ha.Received.Single(m => m["type"]!.GetValue<string>() == "history/history_during_period");
+        Assert.False(request["minimal_response"]!.GetValue<bool>());
+        Assert.False(request["no_attributes"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public async Task BadToken_ReportsRejection()
     {
         await using var ha = new FakeHomeAssistant();

@@ -231,6 +231,36 @@ public class RenderTests
     }
 
     [Fact]
+    public void HistoryGraph_FetchesThermostatsWithAttributes()
+    {
+        var card = CardFactory.Create(Json("""{"type":"history-graph","entities":["climate.nest","sensor.h"],"hours_to_show":48}"""));
+        var needs = card.Needs.Cast<HistoryNeed>().ToList();
+        Assert.Equal(2, needs.Count);
+        Assert.Equal(["sensor.h"], needs[0].Entities);
+        Assert.False(needs[0].WithAttributes);
+        Assert.Equal(["climate.nest"], needs[1].Entities);
+        Assert.True(needs[1].WithAttributes);
+        Assert.All(needs, n => Assert.Equal(48, n.Hours));
+    }
+
+    [Fact]
+    public async Task ThermostatHistory_DrawsTemperatureLines_NotATimeline()
+    {
+        var (source, _) = await LoadAsync(null);
+        var view = Dashboard.Parse(Json("""{"views":[{"cards":[{"type":"history-graph","entities":["climate.living_room"]}]}]}""")).Views[0];
+        var data = await new DataCache(source).PrepareAsync(view, Now);
+        var history = data.History("climate.living_room")!;
+        Assert.All(history, p => Assert.NotNull(p.Number("current_temperature")));
+        Assert.Contains(history, p => p.Text("hvac_action") == "heating");
+
+        var shades = Chart.Shades(history, Now.AddHours(-24), Now, p => p.Text("hvac_action") == "heating" ? false : null);
+        Assert.NotEmpty(shades);
+        var current = Chart.Numeric(history, source.States.Get("climate.living_room"), Now.AddHours(-24), Now,
+            p => p.Number("current_temperature"), s => s.GetNumber("current_temperature"));
+        Assert.True(current.Count > 10);
+    }
+
+    [Fact]
     public void SensorCard_WithoutGraph_NeedsNothing() =>
         Assert.Empty(CardFactory.Create(Json("""{"type":"sensor","entity":"sensor.a"}""")).Needs);
 

@@ -178,12 +178,13 @@
         },
         {
           "type": "history-graph",
-          "title": "Power",
+          "title": "Climate and power",
           "entities": [
+            "climate.living_room",
+            "sensor.living_room_humidity",
             "sensor.house_power",
             "sensor.solar_power",
-            "binary_sensor.back_door",
-            "light.kitchen"
+            "binary_sensor.back_door"
           ]
         },
         {
