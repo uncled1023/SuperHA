@@ -14,6 +14,9 @@ A **Home Assistant dashboard for the Supernote** Nomad (and Manta). When the tab
 </p>
 <p align="center"><em>What the Nomad shows (demo data): views as tabs, pages at the bottom, a gear for settings.</em></p>
 
+<p align="center"><img src="docs/images/nomad-screenshot.png" width="45%" alt="Screenshot from a Supernote Nomad: light tiles, weather forecast, a thermostat and a temperature history graph"></p>
+<p align="center"><em>A screenshot taken on a real Nomad (<code>adb shell screencap</code>), from a dashboard in a real Home Assistant.</em></p>
+
 *Not made by or affiliated with Ratta / Supernote or Nabu Casa / Home Assistant.*
 
 > **Status: v0.10.** Runs in a real HA OS install and on a Nomad: the board, taps, pages, view tabs, the live preview and the screensaver all work. See [Roadmap](#roadmap).
