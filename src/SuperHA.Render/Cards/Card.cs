@@ -25,6 +25,9 @@ public abstract class Card(JsonElement config)
     /// <summary>Data this card wants fetched before drawing (calendar events, history, forecasts).</summary>
     public virtual IEnumerable<DataNeed> Needs => [];
 
+    /// <summary>Needs that depend on live states (a media player's current artwork). Defaults to <see cref="Needs"/>.</summary>
+    public virtual IEnumerable<DataNeed> NeedsFor(Func<string, EntityState?> state) => Needs;
+
     /// <summary>Default width in a sections view's 12-column grid, used when the card has no grid_options.</summary>
     public virtual int DefaultGridColumns => 12;
 
@@ -106,6 +109,18 @@ public static class CardFactory
                 "history-graph" => new HistoryGraphCard(config),
                 "custom:mini-graph-card" => new MiniGraphCard(config),
                 "weather-forecast" => new WeatherForecastCard(config),
+                "clock" => new ClockCard(config),
+                "light" => new LightCard(config),
+                "humidifier" => new HumidifierCard(config),
+                "media-control" => new MediaControlCard(config),
+                "plant-status" => new PlantStatusCard(config),
+                "alarm-panel" => new AlarmPanelCard(config),
+                "statistic" => new StatisticCard(config),
+                "statistics-graph" => new StatisticsGraphCard(config),
+                "todo-list" or "shopping-list" => new TodoListCard(config),
+                "logbook" => new LogbookCard(config),
+                "area" => new AreaCard(config),
+                "entity-filter" => new EntityFilterCard(config),
                 "calendar" or "custom:atomic-calendar-revive" or "custom:calendar-card-pro" or "custom:week-planner-card"
                     => new AgendaCard(config),
                 // Popular custom cards that are tiles in all but looks.

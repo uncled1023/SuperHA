@@ -203,7 +203,7 @@ public static class Chart
         ctx.Stroke(bar, t.Ink, 1.5f, 3);
     }
 
-    private static SKPaint LinePaint(SKColor color, int style, float width)
+    internal static SKPaint LinePaint(SKColor color, int style, float width)
     {
         var paint = new SKPaint
         {

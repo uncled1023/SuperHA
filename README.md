@@ -25,7 +25,7 @@ A **Home Assistant dashboard for the Supernote** Nomad (and Manta). When the tab
 
 ### Supported cards
 
-`entities`, `glance`, `tile`, `button`, `heading`, `markdown` (plain text; templates aren't evaluated), `entity`, `sensor` (value only for now), `gauge`, `thermostat`, `calendar` (as an agenda of the next few days), `sensor` with `graph: line`, `history-graph`, `weather-forecast`, `vertical-stack`, `horizontal-stack`, `grid`, `conditional`, Mushroom entity/light/fan/cover/lock cards (drawn as tiles), the Atomic Calendar Revive, Calendar Card Pro and Week Planner calendar cards (drawn as the agenda), `custom:mini-graph-card`, `custom:teamtracker-card`, `custom:vertical-stack-in-card`, `custom:multiple-entity-row`, `custom:banner-card`, camera cards (`custom:webrtc-camera`, `picture-entity`, `picture-glance`) as greyscale snapshots refreshed every 5 minutes, and the energy cards `energy-usage-graph`, `energy-sankey`, `energy-distribution` and `energy-date-selection` (today, from HA's energy settings and statistics).
+`entities`, `glance`, `tile`, `button`, `heading`, `markdown` (plain text; templates aren't evaluated), `entity`, `sensor` (value only for now), `gauge`, `thermostat`, `calendar` (as an agenda of the next few days), `sensor` with `graph: line`, `history-graph`, `weather-forecast`, `vertical-stack`, `horizontal-stack`, `grid`, `conditional`, Mushroom entity/light/fan/cover/lock cards (drawn as tiles), the Atomic Calendar Revive, Calendar Card Pro and Week Planner calendar cards (drawn as the agenda), `custom:mini-graph-card`, `custom:teamtracker-card`, `custom:vertical-stack-in-card`, `custom:multiple-entity-row`, `custom:banner-card`, camera cards (`custom:webrtc-camera`, `picture-entity`, `picture-glance`) as greyscale snapshots refreshed every 5 minutes, the energy cards `energy-usage-graph`, `energy-sankey`, `energy-distribution` and `energy-date-selection` (today, from HA's energy settings and statistics), and the everyday cards `clock` (digital or analog), `light`, `humidifier`, `media-control` (with greyscale artwork), `plant-status`, `alarm-panel` (no keypad: actions that need a code are shown but not tappable), `statistic`, `statistics-graph`, `todo-list` and `shopping-list` (tap an item to tick it), `logbook`, `area` and `entity-filter`.
 
 Tile `features` (`light-brightness`), thermostat − / + and `climate-hvac-modes` buttons, and `state_content` work too, and tapping them calls the matching HA service.
 
@@ -147,10 +147,11 @@ To try unreleased add-on changes, run the preview locally against your HA instea
 - [x] Icons (Material Design Icons, as HA uses)
 - [x] History graphs for `sensor`, `history-graph` and mini-graph-card, plus `weather-forecast`
 - [x] Energy cards (usage graph, sankey, distribution, date)
-- [ ] `statistics-graph`; picking another day or week for the energy cards
+- [x] Everyday cards: clock, light, humidifier, media control, plant, alarm panel, statistic(s), to-do list, logbook, area, entity filter
+- [ ] Picking another day or week for the energy cards; a code keypad for the alarm panel
 - [x] Pages for views taller than the screen
 - [ ] Swipe between views (tabs) as well as pages
-- [ ] Thermostat and light controls (set temperature or brightness by tapping)
+- [x] Thermostat and light controls (set temperature or brightness by tapping)
 - [ ] More custom cards (Mushroom templates, mini-graph-card)
 - [ ] Proper release signing; versioned add-on images
 

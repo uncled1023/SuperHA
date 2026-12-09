@@ -53,12 +53,21 @@ public sealed class DemoSource(string folder) : IDashboardSource
     public Task CallServiceAsync(string domain, string service, string entityId, System.Text.Json.Nodes.JsonObject? data = null,
         CancellationToken ct = default)
     {
+        if (entityId.Contains(','))
+        {
+            foreach (var one in entityId.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                CallServiceAsync(domain, service, one, data, ct);
+            return Task.CompletedTask;
+        }
         if (States.Get(entityId) is not { } s) return Task.CompletedTask;
         var attributes = new Dictionary<string, JsonElement>(s.Attributes);
         var state = s.State;
         void Set(string key, double value) => attributes[key] = JsonSerializer.SerializeToElement(value, DemoJson.Default.Double);
         var brightness = data is null ? null : data["brightness_pct"];
         var hvacMode = data is null ? null : data["hvac_mode"];
+        var humidity = data is null ? null : data["humidity"];
+        var item = data is null ? null : data["item"];
+        var itemStatus = data is null ? null : data["status"];
         switch (service)
         {
             case "toggle" when state is "on" or "off":
@@ -74,6 +83,28 @@ public sealed class DemoSource(string folder) : IDashboardSource
                 break;
             case "set_hvac_mode" when hvacMode is { } mode:
                 state = mode.GetValue<string>();
+                break;
+            case "turn_on" when state is "on" or "off":
+                state = "on";
+                break;
+            case "turn_off" when state is "on" or "off":
+                state = "off";
+                break;
+            case "set_humidity" when humidity is not null:
+                Set("humidity", Number(humidity));
+                break;
+            case "alarm_disarm":
+                state = "disarmed";
+                break;
+            case not null when service.StartsWith("alarm_arm_", StringComparison.Ordinal):
+                state = "armed_" + service["alarm_arm_".Length..];
+                break;
+            case "media_play_pause" when state is "playing" or "paused":
+                state = state == "playing" ? "paused" : "playing";
+                break;
+            case "update_item" when item is not null && itemStatus is not null:
+                _todoStatus[(entityId, item.GetValue<string>())] = itemStatus.GetValue<string>();
+                state = TodoItemsOf(entityId).Count(i => !i.Completed).ToString(CultureInfo.InvariantCulture);
                 break;
             default:
                 return Task.CompletedTask;
@@ -155,11 +186,20 @@ public sealed class DemoSource(string folder) : IDashboardSource
             }
             else
             {
-                var on = state.State == "on";
-                for (var i = steps; i >= 0; i -= random.Next(8, 30))
+                // Flip between the domain's two everyday states, ending in the current one.
+                var (a, b) = state.Domain switch
                 {
-                    points.Add(new HistoryPoint(start + step * i, on ? "on" : "off"));
-                    on = !on;
+                    "lock" => ("locked", "unlocked"),
+                    "person" or "device_tracker" => ("home", "not_home"),
+                    "cover" => ("closed", "open"),
+                    _ => ("on", "off"),
+                };
+                var first = state.State == b ? b : a;
+                var flip = first;
+                for (var i = steps - random.Next(2, 10); i >= 0; i -= random.Next(8, 30))
+                {
+                    points.Add(new HistoryPoint(start + step * i, flip));
+                    flip = flip == a ? b : a;
                 }
                 points.Reverse();
             }
@@ -235,6 +275,124 @@ public sealed class DemoSource(string folder) : IDashboardSource
         }
         return Task.FromResult<IReadOnlyDictionary<string, List<StatisticChange>>>(map);
     }
+
+    /// <summary>Statistics made up from each entity's current value: means wander, totals grow steadily. Stable between runs.</summary>
+    public Task<IReadOnlyDictionary<string, List<StatisticRow>>> GetStatisticRowsAsync(IReadOnlyCollection<string> statisticIds,
+        DateTimeOffset start, DateTimeOffset end, string period, IReadOnlyCollection<string> types, CancellationToken ct = default)
+    {
+        var map = new Dictionary<string, List<StatisticRow>>();
+        foreach (var id in statisticIds)
+        {
+            if (States.Get(id) is not { NumericState: { } current } state) continue;
+            var total = state.GetString("state_class") is "total" or "total_increasing";
+            var random = new Random(StableHash(id));
+            var list = new List<StatisticRow>();
+            var sum = 0.0;
+            var t = period switch
+            {
+                "month" => new DateTimeOffset(start.Year, start.Month, 1, 0, 0, 0, start.Offset),
+                "day" or "week" => new DateTimeOffset(start.LocalDateTime.Date, start.Offset),
+                _ => start,
+            };
+            var i = 0;
+            while (t < end && i < 2000)
+            {
+                var next = period switch
+                {
+                    "5minute" => t.AddMinutes(5), "hour" => t.AddHours(1), "day" => t.AddDays(1), "week" => t.AddDays(7), _ => t.AddMonths(1),
+                };
+                var hours = (next - t).TotalHours;
+                if (total)
+                {
+                    var change = Math.Round(Math.Max(0.1, current * (0.6 + random.NextDouble() * 0.8)) * Math.Min(hours / 24, 31) , 2);
+                    sum += change;
+                    list.Add(new StatisticRow(t, next, null, null, null, Math.Round(sum, 2), Math.Round(sum, 2), change));
+                }
+                else
+                {
+                    var swing = Math.Max(Math.Abs(current) * 0.12, 0.5);
+                    var mean = current + Math.Sin(i * 0.45 + random.NextDouble()) * swing;
+                    var spread = swing * (0.4 + random.NextDouble() * 0.5);
+                    list.Add(new StatisticRow(t, next, Math.Round(mean, 2), Math.Round(mean - spread, 2), Math.Round(mean + spread, 2), null,
+                        Math.Round(mean, 2), null));
+                }
+                t = next;
+                i++;
+            }
+            map[id] = list;
+        }
+        return Task.FromResult<IReadOnlyDictionary<string, List<StatisticRow>>>(map);
+    }
+
+    public Task<StatisticValue?> GetStatisticValueAsync(string statisticId, System.Text.Json.Nodes.JsonObject period, string type,
+        CancellationToken ct = default)
+    {
+        if (States.Get(statisticId) is not { NumericState: { } current }) return Task.FromResult<StatisticValue?>(null);
+        var days = period["calendar"]?["period"]?.GetValue<string>() switch { "day" => 1, "week" => 7, "year" => 340, _ => 24 };
+        return Task.FromResult<StatisticValue?>(new StatisticValue(current, Math.Round(current * 0.8, 1), Math.Round(current * 1.2, 1),
+            Math.Round(current * days, 1)));
+    }
+
+    private readonly Dictionary<(string List, string Uid), string> _todoStatus = new();
+
+    /// <summary>Items from <c>todo.json</c> (<c>{"todo.x": [{"uid", "summary", "status", "due"}]}</c>; a due of "TODAY" means today).</summary>
+    private List<TodoItem> TodoItemsOf(string entity)
+    {
+        var path = Path.Combine(folder, "todo.json");
+        if (!File.Exists(path)) return [];
+        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        if (!doc.RootElement.TryGetProperty(entity, out var items)) return [];
+        var today = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return items.EnumerateArray().Select(i =>
+        {
+            var uid = i.GetProperty("uid").GetString()!;
+            var status = _todoStatus.TryGetValue((entity, uid), out var s) ? s : i.GetProperty("status").GetString();
+            var due = i.TryGetProperty("due", out var d) ? d.GetString()?.Replace("TODAY", today, StringComparison.Ordinal) : null;
+            return new TodoItem(uid, i.GetProperty("summary").GetString()!, status == "completed", due,
+                i.TryGetProperty("description", out var desc) ? desc.GetString() : null);
+        }).ToList();
+    }
+
+    public Task<IReadOnlyList<TodoItem>> GetTodoItemsAsync(string todoEntity, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<TodoItem>>(TodoItemsOf(todoEntity));
+
+    /// <summary>Logbook lines from the made-up history: every change of an on/off-like entity. Sensors with units stay out, as in HA.</summary>
+    public async Task<IReadOnlyList<LogbookEntry>> GetLogbookAsync(IReadOnlyCollection<string> entityIds, DateTimeOffset start, DateTimeOffset end,
+        CancellationToken ct = default)
+    {
+        var history = await GetHistoryAsync(entityIds.Where(id => States.Get(id) is { Unit: null }).ToList(), start, end, false, ct);
+        var list = new List<LogbookEntry>();
+        foreach (var (id, points) in history)
+        {
+            var name = States.Get(id)?.FriendlyName;
+            for (var i = 0; i < points.Count; i++)
+                if ((i == 0 || points[i].State != points[i - 1].State) && points[i].Time > start)
+                    list.Add(new LogbookEntry(points[i].Time, id, name, points[i].State, null));
+        }
+        return list.OrderByDescending(e => e.When).ToList();
+    }
+
+    /// <summary>Areas from <c>areas.json</c>: <c>[{"area_id", "name", "icon", "temperature_entity_id", "entities": [...]}]</c>.</summary>
+    public async Task<AreaRegistry> GetAreasAsync(CancellationToken ct = default)
+    {
+        var path = Path.Combine(folder, "areas.json");
+        if (!File.Exists(path)) return AreaRegistry.Empty;
+        using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(path, ct));
+        var areas = new List<Area>();
+        var map = new Dictionary<string, string>();
+        foreach (var a in doc.RootElement.EnumerateArray())
+        {
+            var id = a.GetProperty("area_id").GetString()!;
+            string? Text(string name) => a.TryGetProperty(name, out var v) ? v.GetString() : null;
+            areas.Add(new Area(id, Text("name") ?? id, Text("icon"), Text("temperature_entity_id"), Text("humidity_entity_id")));
+            if (a.TryGetProperty("entities", out var entities))
+                foreach (var e in entities.EnumerateArray()) map[e.GetString()!] = id;
+        }
+        return new AreaRegistry(areas, map);
+    }
+
+    /// <summary>The demo folder's <c>camera.jpg</c>, for every picture (media artwork too).</summary>
+    public Task<byte[]?> GetImageAsync(string url, CancellationToken ct = default) => GetCameraImageAsync("", ct);
 
     /// <summary>The demo folder's <c>camera.jpg</c>, for every camera.</summary>
     public async Task<byte[]?> GetCameraImageAsync(string cameraEntity, CancellationToken ct = default)

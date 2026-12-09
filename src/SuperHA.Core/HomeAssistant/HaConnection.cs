@@ -222,6 +222,82 @@ public sealed class HaConnection : IDashboardSource
         return StatisticChange.Parse(result);
     }
 
+    private static string Iso(DateTimeOffset t) => t.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static JsonArray Strings(IEnumerable<string> values) => new(values.Select(v => (JsonNode)JsonValue.Create(v)!).ToArray());
+
+    public async Task<IReadOnlyDictionary<string, List<StatisticRow>>> GetStatisticRowsAsync(IReadOnlyCollection<string> statisticIds,
+        DateTimeOffset start, DateTimeOffset end, string period, IReadOnlyCollection<string> types, CancellationToken ct = default)
+    {
+        if (statisticIds.Count == 0) return new Dictionary<string, List<StatisticRow>>();
+        var result = await RequireClient().CommandAsync(new JsonObject
+        {
+            ["type"] = "recorder/statistics_during_period",
+            ["start_time"] = Iso(start),
+            ["end_time"] = Iso(end),
+            ["statistic_ids"] = Strings(statisticIds),
+            ["period"] = period,
+            ["types"] = Strings(types),
+        }, ct).ConfigureAwait(false);
+        return StatisticRow.Parse(result);
+    }
+
+    public async Task<StatisticValue?> GetStatisticValueAsync(string statisticId, JsonObject period, string type, CancellationToken ct = default)
+    {
+        var command = new JsonObject
+        {
+            ["type"] = "recorder/statistic_during_period",
+            ["statistic_id"] = statisticId,
+            ["types"] = new JsonArray(type),
+        };
+        foreach (var (key, value) in period) command[key] = value?.DeepClone();
+        return StatisticValue.Parse(await RequireClient().CommandAsync(command, ct).ConfigureAwait(false));
+    }
+
+    public async Task<IReadOnlyList<TodoItem>> GetTodoItemsAsync(string todoEntity, CancellationToken ct = default) =>
+        TodoItem.ParseList(await RequireClient().CommandAsync(new JsonObject { ["type"] = "todo/item/list", ["entity_id"] = todoEntity }, ct)
+            .ConfigureAwait(false));
+
+    public async Task<IReadOnlyList<LogbookEntry>> GetLogbookAsync(IReadOnlyCollection<string> entityIds, DateTimeOffset start, DateTimeOffset end,
+        CancellationToken ct = default)
+    {
+        if (entityIds.Count == 0) return [];
+        return LogbookEntry.Parse(await RequireClient().CommandAsync(new JsonObject
+        {
+            ["type"] = "logbook/get_events",
+            ["start_time"] = Iso(start),
+            ["end_time"] = Iso(end),
+            ["entity_ids"] = Strings(entityIds),
+        }, ct).ConfigureAwait(false));
+    }
+
+    public async Task<AreaRegistry> GetAreasAsync(CancellationToken ct = default)
+    {
+        var client = RequireClient();
+        var areas = await client.CommandAsync("config/area_registry/list", ct).ConfigureAwait(false);
+        var entities = await client.CommandAsync("config/entity_registry/list_for_display", ct).ConfigureAwait(false);
+        var devices = await client.CommandAsync("config/device_registry/list", ct).ConfigureAwait(false);
+        return AreaRegistry.Parse(areas, entities, devices);
+    }
+
+    public async Task<byte[]?> GetImageAsync(string url, CancellationToken ct = default)
+    {
+        var http = _http ??= new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        Uri uri;
+        var withToken = false;
+        if (url.StartsWith("/api/", StringComparison.Ordinal))
+        {
+            uri = ApiUri(url["/api/".Length..]);
+            withToken = true;
+        }
+        else if (Uri.TryCreate(url, UriKind.Absolute, out var absolute) && absolute.Scheme is "http" or "https") uri = absolute;
+        else return null;
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        if (withToken) request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _token);
+        using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
+        return response.IsSuccessStatusCode ? await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false) : null;
+    }
+
     private HttpClient? _http;
 
     /// <summary>

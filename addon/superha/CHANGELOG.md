@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.0
+
+- **Everyday cards.** Twelve more of HA's built-in cards now have e-ink versions:
+  - `clock`: digital or analog, small, medium or large, with `time_format` and `time_zone`. No seconds, since the board redraws once a minute.
+  - `light`: a dial filled to the brightness, the icon in the middle to toggle, and −/+ to step 10 %.
+  - `humidifier`: like the thermostat: target and current humidity, −/+ for the target, and a power button.
+  - `media-control`: greyscale artwork, title and artist, progress, and previous / play-pause / next / power for what the player supports.
+  - `plant-status`: the plant's readings, with the ones HA flags as a problem drawn inverted and named.
+  - `alarm-panel`: the state, and arm or disarm buttons. There's no keypad on the board, so an action that needs the code is shown greyed and isn't tappable.
+  - `statistic`: one long-term statistic over the card's period (this month's energy, this week's lowest temperature...).
+  - `statistics-graph`: means as a line over the shaded min–max range, totals as bars per day (or hour, week, month).
+  - `todo-list` and `shopping-list`: open items with boxes to tick (a tap completes the item), due dates, and completed items struck through unless `hide_completed`.
+  - `logbook`: recent changes in HA's own words ("opened", "detected motion", "left home") with how long ago.
+  - `area`: the area's temperature and humidity, motion and leak alerts, and one button per lights / fans / switches that turns them all off (or on).
+  - `entity-filter`: only the entities that pass `state_filter` (all of HA's operators) or `conditions`, in its inner card.
+
 ## 0.6.1
 
 - **History graph matches HA.** Thermostats (`climate`, `water_heater`) get their own chart of current temperature and targets, with heating shaded grey and cooling hatched, instead of an on/off strip. Their history is fetched with attributes. Lines are drawn as steps (a value holds until the next reading), as HA does, and charts follow the order the entities are listed.

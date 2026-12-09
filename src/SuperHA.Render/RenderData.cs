@@ -22,6 +22,32 @@ public sealed record ForecastNeed(string Entity, string Type) : DataNeed;
 /// <summary>A still from a camera entity.</summary>
 public sealed record CameraNeed(string Entity) : DataNeed;
 
+/// <summary>Long-term statistics of these entities, per <paramref name="Period"/>, over the last <paramref name="Days"/>.</summary>
+public sealed record StatisticsNeed(IReadOnlyList<string> Statistics, string Period, double Days, IReadOnlyList<string> Types) : DataNeed
+{
+    internal string Key(string statistic) => $"{statistic}|{Period}|{Days}|{string.Join(",", Types)}";
+}
+
+/// <summary>One statistic over a period, as the statistic card asks for it (<paramref name="PeriodJson"/> is its <c>period</c>).</summary>
+public sealed record StatisticValueNeed(string Statistic, string PeriodJson, string Type) : DataNeed
+{
+    internal string Key => $"{Statistic}|{PeriodJson}|{Type}";
+}
+
+public sealed record TodoNeed(string Entity) : DataNeed;
+
+/// <param name="Hours">How far back.</param>
+public sealed record LogbookNeed(IReadOnlyList<string> Entities, double Hours) : DataNeed;
+
+/// <summary>The area registry (area cards).</summary>
+public sealed record AreaNeed : DataNeed
+{
+    public static readonly AreaNeed Instance = new();
+}
+
+/// <summary>An entity picture, such as a media player's artwork.</summary>
+public sealed record ImageNeed(string Url) : DataNeed;
+
 /// <summary>
 /// Data fetched ahead of a render (drawing is synchronous; fetching isn't): calendar events,
 /// history and forecasts. Anything missing here hasn't loaded yet; cards show that.
@@ -58,6 +84,38 @@ public sealed class RenderData(
 
     public IReadOnlyList<ForecastItem>? Forecast(string entityId, string type) =>
         forecasts is not null && forecasts.TryGetValue(DataCache.ForecastKey(entityId, type), out var items) ? items : null;
+
+    internal IReadOnlyDictionary<string, IReadOnlyList<StatisticRow>> StatisticRows { get; init; } = new Dictionary<string, IReadOnlyList<StatisticRow>>();
+    internal IReadOnlyDictionary<string, StatisticValue?> StatisticValues { get; init; } = new Dictionary<string, StatisticValue?>();
+    internal IReadOnlyDictionary<string, IReadOnlyList<TodoItem>> TodoItems { get; init; } = new Dictionary<string, IReadOnlyList<TodoItem>>();
+    internal IReadOnlyDictionary<string, IReadOnlyList<LogbookEntry>> LogbookEntries { get; init; } = new Dictionary<string, IReadOnlyList<LogbookEntry>>();
+    internal IReadOnlyDictionary<string, CameraStill> Images { get; init; } = new Dictionary<string, CameraStill>();
+
+    /// <summary>The area registry; null if it hasn't loaded yet.</summary>
+    public AreaRegistry? Areas { get; init; }
+
+    /// <summary>One entity's statistics for a need, or null if not loaded.</summary>
+    public IReadOnlyList<StatisticRow>? Statistics(StatisticsNeed need, string statistic) =>
+        StatisticRows.TryGetValue(need.Key(statistic), out var rows) ? rows : null;
+
+    /// <summary>Whether the value has loaded (it may still be null: no statistics for that period).</summary>
+    public bool TryStatistic(StatisticValueNeed need, out StatisticValue? value) => StatisticValues.TryGetValue(need.Key, out value);
+
+    public IReadOnlyList<TodoItem>? Todo(string entity) => TodoItems.TryGetValue(entity, out var items) ? items : null;
+
+    /// <summary>Merged entries of these entities, newest first, or null if any isn't loaded.</summary>
+    public IReadOnlyList<LogbookEntry>? Logbook(IEnumerable<string> entities)
+    {
+        var all = new List<LogbookEntry>();
+        foreach (var id in entities)
+        {
+            if (!LogbookEntries.TryGetValue(id, out var entries)) return null;
+            all.AddRange(entries);
+        }
+        return all.OrderByDescending(e => e.When).ToList();
+    }
+
+    public CameraStill? Image(string url) => Images.TryGetValue(url, out var still) ? still : null;
 }
 
 /// <summary>The energy settings and today's figures (Day is null when no energy is configured).</summary>
@@ -83,7 +141,11 @@ public sealed class DataCache
         // so a short window (mini-graph hours_to_show: 0.1) is complete between fetches.
         source.States.Changed += id =>
         {
-            if (source.States.Get(id) is { } state) AppendLive(state);
+            if (source.States.Get(id) is { } state)
+            {
+                AppendLive(state);
+                AppendLogbook(state);
+            }
         };
     }
     private static readonly TimeSpan CalendarAge = TimeSpan.FromMinutes(10), HistoryAge = TimeSpan.FromMinutes(5),
@@ -97,26 +159,38 @@ public sealed class DataCache
     private readonly ConcurrentDictionary<string, (DateTimeOffset Fetched, IReadOnlyList<ForecastItem> Items)> _forecasts = new();
     private readonly ConcurrentDictionary<string, CameraStill> _cameras = new();
     private EnergyState? _energy;
+    private readonly ConcurrentDictionary<string, (DateTimeOffset Fetched, IReadOnlyList<StatisticRow> Rows)> _statistics = new();
+    private readonly ConcurrentDictionary<string, (DateTimeOffset Fetched, StatisticValue? Value)> _statisticValues = new();
+    private readonly ConcurrentDictionary<string, (DateTimeOffset Fetched, IReadOnlyList<TodoItem> Items)> _todos = new();
+    private readonly ConcurrentDictionary<string, (DateTimeOffset Fetched, double Hours, IReadOnlyList<LogbookEntry> Entries)> _logbook = new();
+    private readonly ConcurrentDictionary<string, CameraStill> _images = new();
+    private (DateTimeOffset Fetched, AreaRegistry Areas)? _areas;
+    private static readonly TimeSpan StatisticsAge = TimeSpan.FromMinutes(10), TodoAge = TimeSpan.FromMinutes(10),
+        LogbookAge = TimeSpan.FromMinutes(5), AreaAge = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan EnergyAge = TimeSpan.FromMinutes(5);
 
     internal static string ForecastKey(string entity, string type) => entity + "|" + type;
 
     /// <summary>Whether a state change of this entity should drop cached data (calendars, weather).</summary>
     public static bool Affects(string entityId) =>
-        entityId.StartsWith("calendar.", StringComparison.Ordinal) || entityId.StartsWith("weather.", StringComparison.Ordinal);
+        entityId.StartsWith("calendar.", StringComparison.Ordinal) || entityId.StartsWith("weather.", StringComparison.Ordinal)
+        || entityId.StartsWith("todo.", StringComparison.Ordinal);
 
     public void Invalidate(string entityId)
     {
         _calendars.TryRemove(entityId, out _);
+        _todos.TryRemove(entityId, out _);
         foreach (var key in _forecasts.Keys.Where(k => k.StartsWith(entityId + "|", StringComparison.Ordinal)))
             _forecasts.TryRemove(key, out _);
     }
 
     public static IEnumerable<DataNeed> NeedsOf(View view) => view.AllCards().SelectMany(c => c.Needs);
 
+    private IEnumerable<DataNeed> LiveNeedsOf(View view) => view.AllCards().SelectMany(c => c.NeedsFor(source.States.Get));
+
     public async Task<RenderData> PrepareAsync(View view, DateTimeOffset now, CancellationToken ct = default)
     {
-        var needs = NeedsOf(view).ToList();
+        var needs = LiveNeedsOf(view).ToList();
         if (needs.Count == 0) return RenderData.Empty;
 
         await Task.WhenAll(
@@ -124,7 +198,13 @@ public sealed class DataCache
             LoadHistoryAsync(needs.OfType<HistoryNeed>().ToList(), now, ct),
             LoadForecastsAsync(needs.OfType<ForecastNeed>().Distinct().ToList(), now, ct),
             LoadCamerasAsync(needs.OfType<CameraNeed>().Select(n => n.Entity).Distinct().ToList(), now, ct),
-            needs.OfType<EnergyNeed>().Any() ? LoadEnergyAsync(now, ct) : Task.CompletedTask).ConfigureAwait(false);
+            needs.OfType<EnergyNeed>().Any() ? LoadEnergyAsync(now, ct) : Task.CompletedTask,
+            LoadStatisticsAsync(needs.OfType<StatisticsNeed>().Distinct().ToList(), now, ct),
+            LoadStatisticValuesAsync(needs.OfType<StatisticValueNeed>().Distinct().ToList(), now, ct),
+            LoadTodosAsync(needs.OfType<TodoNeed>().Select(n => n.Entity).Distinct().ToList(), now, ct),
+            LoadLogbookAsync(needs.OfType<LogbookNeed>().ToList(), now, ct),
+            needs.OfType<AreaNeed>().Any() ? LoadAreasAsync(now, ct) : Task.CompletedTask,
+            LoadImagesAsync(needs.OfType<ImageNeed>().Select(n => n.Url).Distinct().ToList(), ct)).ConfigureAwait(false);
 
         var calendarIds = needs.OfType<CalendarNeed>().SelectMany(n => n.Calendars).Distinct();
         var historyIds = needs.OfType<HistoryNeed>().SelectMany(n => n.Entities).Distinct();
@@ -134,7 +214,108 @@ public sealed class DataCache
             historyIds.Where(_history.ContainsKey).ToDictionary(id => id, id => _history[id].Points),
             forecastKeys.Where(_forecasts.ContainsKey).ToDictionary(k => k, k => _forecasts[k].Items),
             needs.OfType<CameraNeed>().Select(n => n.Entity).Distinct().Where(_cameras.ContainsKey).ToDictionary(e => e, e => _cameras[e]),
-            needs.OfType<EnergyNeed>().Any() ? _energy : null);
+            needs.OfType<EnergyNeed>().Any() ? _energy : null)
+        {
+            StatisticRows = needs.OfType<StatisticsNeed>().SelectMany(n => n.Statistics.Select(n.Key)).Distinct()
+                .Where(_statistics.ContainsKey).ToDictionary(k => k, k => _statistics[k].Rows),
+            StatisticValues = needs.OfType<StatisticValueNeed>().Select(n => n.Key).Distinct()
+                .Where(_statisticValues.ContainsKey).ToDictionary(k => k, k => _statisticValues[k].Value),
+            TodoItems = needs.OfType<TodoNeed>().Select(n => n.Entity).Distinct().Where(_todos.ContainsKey).ToDictionary(e => e, e => _todos[e].Items),
+            LogbookEntries = needs.OfType<LogbookNeed>().SelectMany(n => n.Entities.Select(e => (e, n.Hours))).GroupBy(x => x.e)
+                .Where(g => _logbook.ContainsKey(g.Key))
+                .ToDictionary(g => g.Key, g => (IReadOnlyList<LogbookEntry>)_logbook[g.Key].Entries.Where(x => x.When >= now.AddHours(-g.Max(y => y.Hours))).ToList()),
+            Areas = needs.OfType<AreaNeed>().Any() ? _areas?.Areas : null,
+            Images = needs.OfType<ImageNeed>().Select(n => n.Url).Distinct().Where(_images.ContainsKey).ToDictionary(u => u, u => _images[u]),
+        };
+    }
+
+    private async Task LoadStatisticsAsync(List<StatisticsNeed> needs, DateTimeOffset now, CancellationToken ct)
+    {
+        foreach (var need in needs)
+        {
+            var stale = need.Statistics.Where(id => !_statistics.TryGetValue(need.Key(id), out var c) || now - c.Fetched > StatisticsAge).ToList();
+            if (stale.Count == 0) continue;
+            await Guard(async () =>
+            {
+                var rows = await source.GetStatisticRowsAsync(stale, now.AddDays(-need.Days), now, need.Period, need.Types, ct).ConfigureAwait(false);
+                foreach (var id in stale) _statistics[need.Key(id)] = (now, rows.TryGetValue(id, out var r) ? r : []);
+            }).ConfigureAwait(false);
+        }
+    }
+
+    private async Task LoadStatisticValuesAsync(List<StatisticValueNeed> needs, DateTimeOffset now, CancellationToken ct)
+    {
+        foreach (var need in needs)
+        {
+            if (_statisticValues.TryGetValue(need.Key, out var c) && now - c.Fetched <= StatisticsAge) continue;
+            await Guard(async () =>
+            {
+                var period = System.Text.Json.Nodes.JsonNode.Parse(need.PeriodJson) as System.Text.Json.Nodes.JsonObject ?? [];
+                _statisticValues[need.Key] = (now, await source.GetStatisticValueAsync(need.Statistic, period, need.Type, ct).ConfigureAwait(false));
+            }).ConfigureAwait(false);
+        }
+    }
+
+    private async Task LoadTodosAsync(List<string> lists, DateTimeOffset now, CancellationToken ct)
+    {
+        foreach (var list in lists)
+        {
+            if (_todos.TryGetValue(list, out var c) && now - c.Fetched <= TodoAge) continue;
+            await Guard(async () => _todos[list] = (now, await source.GetTodoItemsAsync(list, ct).ConfigureAwait(false))).ConfigureAwait(false);
+        }
+    }
+
+    private async Task LoadLogbookAsync(List<LogbookNeed> needs, DateTimeOffset now, CancellationToken ct)
+    {
+        if (needs.Count == 0) return;
+        var hours = needs.Max(n => n.Hours);
+        var stale = needs.SelectMany(n => n.Entities).Distinct()
+            .Where(id => !_logbook.TryGetValue(id, out var c) || now - c.Fetched > LogbookAge || c.Hours < hours).ToList();
+        if (stale.Count == 0) return;
+        await Guard(async () =>
+        {
+            var entries = await source.GetLogbookAsync(stale, now.AddHours(-hours), now, ct).ConfigureAwait(false);
+            lock (_historyGate)
+                foreach (var id in stale) _logbook[id] = (now, hours, entries.Where(e => e.EntityId == id).ToList());
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>A state change goes straight into the logbook of an entity that has one, so it's current between fetches.</summary>
+    internal void AppendLogbook(EntityState state)
+    {
+        lock (_historyGate)
+        {
+            if (!_logbook.TryGetValue(state.EntityId, out var cached)) return;
+            if (cached.Entries.Count > 0 && cached.Entries[0].State == state.State) return; // an attribute change
+            var when = state.LastChanged == default ? DateTimeOffset.Now : state.LastChanged;
+            var entries = new List<LogbookEntry>(cached.Entries.Count + 1) { new(when, state.EntityId, state.FriendlyName, state.State, null) };
+            entries.AddRange(cached.Entries);
+            _logbook[state.EntityId] = cached with { Entries = entries };
+        }
+    }
+
+    private async Task LoadAreasAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        if (_areas is { } c && now - c.Fetched <= AreaAge) return;
+        await Guard(async () => _areas = (now, await source.GetAreasAsync(ct).ConfigureAwait(false))).ConfigureAwait(false);
+    }
+
+    /// <summary>Pictures are keyed by URL (a new track has a new one), so only the ones still in use are kept.</summary>
+    private async Task LoadImagesAsync(List<string> urls, CancellationToken ct)
+    {
+        foreach (var old in _images.Keys.Except(urls).ToList()) _images.TryRemove(old, out _);
+        foreach (var url in urls)
+        {
+            if (_images.ContainsKey(url)) continue;
+            try
+            {
+                var bytes = await source.GetImageAsync(url, ct).ConfigureAwait(false);
+                _images[url] = new CameraStill(bytes is null ? null : ToGreyscale(bytes), DateTimeOffset.Now);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or NotSupportedException)
+            {
+            }
+        }
     }
 
     private async Task LoadCalendarsAsync(List<CalendarNeed> needs, DateTimeOffset now, CancellationToken ct)

@@ -227,6 +227,193 @@
           ]
         }
       ]
+    },
+    {
+      "title": "Everyday",
+      "path": "everyday",
+      "type": "sections",
+      "max_columns": 4,
+      "sections": [
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "At a glance"
+            },
+            {
+              "type": "clock",
+              "clock_size": "medium",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "clock",
+              "clock_style": "analog",
+              "clock_size": "small",
+              "title": "London",
+              "time_zone": "Europe/London",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "area",
+              "area": "living_room"
+            },
+            {
+              "type": "area",
+              "area": "hallway",
+              "features": [
+                {
+                  "type": "area-controls"
+                }
+              ]
+            },
+            {
+              "type": "alarm-panel",
+              "entity": "alarm_control_panel.home",
+              "states": [
+                "arm_home",
+                "arm_away",
+                "arm_night"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Devices"
+            },
+            {
+              "type": "light",
+              "entity": "light.kitchen",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "light",
+              "entity": "light.living_room",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "humidifier",
+              "entity": "humidifier.bedroom"
+            },
+            {
+              "type": "media-control",
+              "entity": "media_player.living_room"
+            },
+            {
+              "type": "plant-status",
+              "entity": "plant.monstera"
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Lists"
+            },
+            {
+              "type": "todo-list",
+              "entity": "todo.shopping_list"
+            },
+            {
+              "type": "todo-list",
+              "entity": "todo.chores",
+              "hide_completed": true
+            },
+            {
+              "type": "entity-filter",
+              "entities": [
+                "light.kitchen",
+                "light.living_room",
+                "light.hallway",
+                "light.porch",
+                "switch.coffee_machine",
+                "fan.bedroom"
+              ],
+              "state_filter": [
+                "on"
+              ],
+              "card": {
+                "type": "entities",
+                "title": "On right now"
+              }
+            },
+            {
+              "type": "logbook",
+              "title": "Activity",
+              "hours_to_show": 12,
+              "entities": [
+                "binary_sensor.back_door",
+                "light.kitchen",
+                "lock.front_door",
+                "person.sam"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "heading",
+              "heading": "Statistics"
+            },
+            {
+              "type": "statistic",
+              "entity": "sensor.energy_today",
+              "name": "Energy this month",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "statistic",
+              "entity": "sensor.outdoor_temperature",
+              "name": "Coldest this week",
+              "stat_type": "min",
+              "period": {
+                "calendar": {
+                  "period": "week"
+                }
+              },
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "statistics-graph",
+              "title": "Living room, 30 days",
+              "entities": [
+                "sensor.living_room_temperature"
+              ],
+              "days_to_show": 30
+            },
+            {
+              "type": "statistics-graph",
+              "title": "Energy per day",
+              "entities": [
+                "sensor.energy_today",
+                "sensor.office_energy"
+              ],
+              "days_to_show": 14,
+              "period": "day"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

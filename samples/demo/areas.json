@@ -1,0 +1,11 @@
+[
+  {"area_id": "living_room", "name": "Living room", "icon": "mdi:sofa", "temperature_entity_id": "sensor.living_room_temperature",
+   "humidity_entity_id": "sensor.living_room_humidity",
+   "entities": ["light.living_room", "climate.living_room", "media_player.living_room", "switch.coffee_machine", "sensor.living_room_temperature", "sensor.living_room_humidity"]},
+  {"area_id": "kitchen", "name": "Kitchen", "icon": "mdi:stove",
+   "entities": ["light.kitchen", "sensor.kitchen_temperature", "binary_sensor.kitchen_leak"]},
+  {"area_id": "hallway", "name": "Hallway", "icon": "mdi:door",
+   "entities": ["light.hallway", "binary_sensor.hallway_motion", "lock.front_door", "binary_sensor.back_door"]},
+  {"area_id": "bedroom", "name": "Bedroom", "icon": "mdi:bed",
+   "entities": ["fan.bedroom", "humidifier.bedroom", "climate.bedroom", "sensor.bedroom_temperature"]}
+]

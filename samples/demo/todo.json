@@ -1,0 +1,14 @@
+{
+  "todo.shopping_list": [
+    {"uid": "1", "summary": "Oat milk", "status": "needs_action"},
+    {"uid": "2", "summary": "Coffee beans", "status": "needs_action"},
+    {"uid": "3", "summary": "Batteries (AA)", "status": "needs_action", "description": "For the hallway sensor"},
+    {"uid": "4", "summary": "Bread", "status": "completed"},
+    {"uid": "5", "summary": "Apples", "status": "completed"}
+  ],
+  "todo.chores": [
+    {"uid": "c1", "summary": "Water the plants", "status": "needs_action", "due": "TODAY"},
+    {"uid": "c2", "summary": "Change the furnace filter", "status": "needs_action"},
+    {"uid": "c3", "summary": "Take the bins out", "status": "completed"}
+  ]
+}

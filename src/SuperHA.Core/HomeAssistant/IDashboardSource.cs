@@ -53,8 +53,39 @@ public interface IDashboardSource : IAsyncDisposable
     Task<IReadOnlyDictionary<string, List<StatisticChange>>> GetStatisticsAsync(IReadOnlyCollection<string> statisticIds,
         DateTimeOffset start, DateTimeOffset end, string period, CancellationToken ct = default);
 
+    /// <summary>
+    /// Long-term statistics per period (<c>recorder/statistics_during_period</c>) with the given
+    /// <paramref name="types"/> (mean, min, max, sum, state, change). <paramref name="period"/> is
+    /// "5minute", "hour", "day", "week" or "month".
+    /// </summary>
+    Task<IReadOnlyDictionary<string, List<StatisticRow>>> GetStatisticRowsAsync(IReadOnlyCollection<string> statisticIds,
+        DateTimeOffset start, DateTimeOffset end, string period, IReadOnlyCollection<string> types, CancellationToken ct = default);
+
+    /// <summary>
+    /// One statistic over a period (<c>recorder/statistic_during_period</c>). <paramref name="period"/>
+    /// is the statistic card's own <c>period</c> (<c>{"calendar": {"period": "month"}}</c>, <c>fixed_period</c> or <c>rolling_window</c>).
+    /// </summary>
+    Task<StatisticValue?> GetStatisticValueAsync(string statisticId, System.Text.Json.Nodes.JsonObject period, string type,
+        CancellationToken ct = default);
+
+    /// <summary>The items of a to-do list entity (<c>todo/item/list</c>).</summary>
+    Task<IReadOnlyList<TodoItem>> GetTodoItemsAsync(string todoEntity, CancellationToken ct = default);
+
+    /// <summary>Logbook entries of these entities between two times (<c>logbook/get_events</c>), newest first.</summary>
+    Task<IReadOnlyList<LogbookEntry>> GetLogbookAsync(IReadOnlyCollection<string> entityIds, DateTimeOffset start, DateTimeOffset end,
+        CancellationToken ct = default);
+
+    /// <summary>Areas and which area each entity is in.</summary>
+    Task<AreaRegistry> GetAreasAsync(CancellationToken ct = default);
+
     /// <summary>A still image from a camera entity (<c>/api/camera_proxy</c>), or null if there isn't one.</summary>
     Task<byte[]?> GetCameraImageAsync(string cameraEntity, CancellationToken ct = default);
+
+    /// <summary>
+    /// An entity picture (e.g. a media player's artwork). HA-relative paths (<c>/api/...</c>) are
+    /// fetched with the token; absolute URLs are fetched without it, so the token never leaves HA.
+    /// </summary>
+    Task<byte[]?> GetImageAsync(string url, CancellationToken ct = default);
 
     /// <summary>Any other WebSocket command (e.g. managing dashboard resources). Not available with demo data.</summary>
     Task<JsonElement> CommandAsync(System.Text.Json.Nodes.JsonObject command, CancellationToken ct = default);

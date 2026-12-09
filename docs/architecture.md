@@ -42,7 +42,7 @@ What can still differ is anti-aliasing between Skia's Linux and Android builds, 
 
 ## Data beyond states
 
-Drawing is synchronous, but some cards need data that has to be fetched first. A card declares it in `Card.Needs` (a `CalendarNeed`, `HistoryNeed` or `ForecastNeed`), and the host collects the needs of every card in the view, including those inside stacks and grids (`View.AllCards()`). `DataCache.PrepareAsync` fetches them, and the result goes into `RenderOptions.Data`.
+Drawing is synchronous, but some cards need data that has to be fetched first. A card declares it in `Card.Needs` (a `CalendarNeed`, `HistoryNeed`, `ForecastNeed` and so on; `Card.NeedsFor(states)` when it depends on live states, like a media player's artwork), and the host collects the needs of every card in the view, including those inside stacks and grids (`View.AllCards()`). `DataCache.PrepareAsync` fetches them, and the result goes into `RenderOptions.Data`.
 
 | Need | Source | Cached for |
 |---|---|---|
@@ -50,6 +50,11 @@ Drawing is synchronous, but some cards need data that has to be fetched first. A
 | History | `history/history_during_period` (minimal response, no attributes) | 5 min; graphs add the live state at "now" themselves |
 | Forecast | `weather.get_forecasts` (`call_service` with `return_response`) | 30 min, or until the weather entity changes |
 | Energy (today) | `energy/get_prefs`, then `recorder/statistics_during_period` (type `change`, kWh): hourly since midnight, plus 5-minute rows for the hour the hourly ones don't cover yet | 5 min |
+| Statistics | `recorder/statistics_during_period` (statistics-graph) and `recorder/statistic_during_period` (statistic card) | 10 min |
+| To-do items | `todo/item/list` | 10 min, or until the list entity changes state (its state is the open item count) |
+| Logbook | `logbook/get_events` | 5 min; state changes are added as they happen |
+| Areas | `config/area_registry/list`, `config/entity_registry/list_for_display`, `config/device_registry/list` | 30 min |
+| Pictures | `entity_picture` over HTTP: `/api/...` paths with the token, absolute URLs without it | while still in use (a new track has a new URL) |
 | Camera still | REST `/api/camera_proxy/<camera>` next to the WebSocket (`http://supervisor/core/api/...` in the add-on), same token; decoded to 8-bit grey, max 1200 px wide | 5 min |
 
 Taps can do more than toggle: a `HitRegion` with `TapAction.Service` carries a `ServiceCall` (domain, service, entity, data), e.g. `light.turn_on {"brightness_pct": 60}` from a brightness bar. The tablet and the add-on's `/api/tap` both pass it to `IDashboardSource.CallServiceAsync`.
