@@ -1,3 +1,4 @@
+using SuperHA.Core;
 using SuperHA.Core.HomeAssistant;
 using SuperHA.Render;
 using SuperHA.Render.Layout;
@@ -123,20 +124,79 @@ app.MapPost("/api/tap", async (TapRequest tap, CancellationToken ct) =>
 });
 
 // Server-sent events: one message per (throttled) change, so the page reloads the image.
-app.MapGet("/events", async (HttpContext http, CancellationToken ct) =>
+// With dashboard and view, only changes that show on that view count (plus dashboard edits, the
+// connection and a tick each minute for the clock): a real HA changes some entity every second.
+// Without them, every change counts, as before.
+app.MapGet("/events", async (HttpContext http, string? dashboard, string? view, CancellationToken ct) =>
 {
     http.Response.Headers.ContentType = "text/event-stream";
     http.Response.Headers.CacheControl = "no-cache";
     http.Response.Headers["X-Accel-Buffering"] = "no";
     await http.Response.WriteAsync($"data: {hub.Version}\n\n", ct);
     await http.Response.Body.FlushAsync(ct);
-    while (!ct.IsCancellationRequested)
+    if (dashboard is null && view is null)
     {
-        var change = hub.NextChange;
-        var finished = await Task.WhenAny(change, Task.Delay(TimeSpan.FromSeconds(25), ct));
-        // A comment line every 25 s keeps proxies (HA ingress) from closing an idle stream.
-        await http.Response.WriteAsync(finished == change ? $"data: {hub.Version}\n\n" : ": keep-alive\n\n", ct);
-        await http.Response.Body.FlushAsync(ct);
+        while (!ct.IsCancellationRequested)
+        {
+            var change = hub.NextChange;
+            var finished = await Task.WhenAny(change, Task.Delay(TimeSpan.FromSeconds(25), ct));
+            // A comment line every 25 s keeps proxies (HA ingress) from closing an idle stream.
+            await http.Response.WriteAsync(finished == change ? $"data: {hub.Version}\n\n" : ": keep-alive\n\n", ct);
+            await http.Response.Body.FlushAsync(ct);
+        }
+        return;
+    }
+
+    var watched = await WatchedEntitiesAsync(dashboard, view, ct);
+    var pending = new SemaphoreSlim(0);
+    using var throttle = new ChangeThrottle(TimeSpan.FromSeconds(1), () => pending.Release());
+    var reload = 0;
+    Action<string> onState = id => { if (watched.Contains(id)) throttle.Signal(); };
+    Action onReset = throttle.Signal;
+    Action onStatus = throttle.Signal;
+    Action<string?> onDashboard = path =>
+    {
+        if ((path ?? "") != (dashboard ?? "")) return;
+        Interlocked.Exchange(ref reload, 1);
+        throttle.Signal();
+    };
+    source.States.Changed += onState;
+    source.States.Reset += onReset;
+    source.StatusChanged += onStatus;
+    source.DashboardChanged += onDashboard;
+    try
+    {
+        var sent = 0;
+        var nextMinute = NextMinute();
+        while (!ct.IsCancellationRequested)
+        {
+            var wait = TimeSpan.FromTicks(Math.Min((nextMinute - DateTimeOffset.Now).Ticks, TimeSpan.FromSeconds(25).Ticks));
+            var changed = await pending.WaitAsync(wait < TimeSpan.Zero ? TimeSpan.Zero : wait, ct);
+            var minute = DateTimeOffset.Now >= nextMinute;
+            if (minute) nextMinute = NextMinute();
+            if (changed || minute)
+            {
+                // The dashboard was edited, or a minute went by: what the view watches may have changed (new cards, area registry).
+                if (Interlocked.Exchange(ref reload, 0) == 1 || minute) watched = await WatchedEntitiesAsync(dashboard, view, ct);
+                await http.Response.WriteAsync($"data: {++sent}\n\n", ct);
+            }
+            else await http.Response.WriteAsync(": keep-alive\n\n", ct);
+            await http.Response.Body.FlushAsync(ct);
+        }
+    }
+    catch (OperationCanceledException) { }
+    finally
+    {
+        source.States.Changed -= onState;
+        source.States.Reset -= onReset;
+        source.StatusChanged -= onStatus;
+        source.DashboardChanged -= onDashboard;
+    }
+
+    static DateTimeOffset NextMinute()
+    {
+        var now = DateTimeOffset.Now;
+        return new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, now.Offset).AddMinutes(1);
     }
 });
 
@@ -173,6 +233,22 @@ async Task<(byte[] Png, RenderResult? Result)> RenderAsync(DeviceProfile profile
     catch (Exception ex) when (ex is DashboardNotFoundException or InvalidOperationException or HaProtocolException)
     {
         return (DashboardRenderer.RenderMessagePng(profile, "Can't show this dashboard", ex.Message), null);
+    }
+}
+
+// The entities whose changes show on a view (empty if the dashboard can't be read yet: then only the minute tick redraws).
+async Task<HashSet<string>> WatchedEntitiesAsync(string? dashboard, string? view, CancellationToken ct)
+{
+    try
+    {
+        var parsed = Dashboard.Parse(await source.GetDashboardConfigAsync(NullIfEmpty(dashboard), ct));
+        if (parsed.Views.Count == 0) return [];
+        var v = parsed.Views[parsed.FindView(view)];
+        return v.WatchedEntities(await dataCache.PrepareAsync(v, DateTimeOffset.Now, ct));
+    }
+    catch (Exception ex) when (ex is DashboardNotFoundException or InvalidOperationException or HaProtocolException)
+    {
+        return [];
     }
 }
 

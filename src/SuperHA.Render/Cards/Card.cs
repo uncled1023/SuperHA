@@ -25,6 +25,12 @@ public abstract class Card(JsonElement config)
     /// <summary>Data this card wants fetched before drawing (calendar events, history, forecasts).</summary>
     public virtual IEnumerable<DataNeed> Needs => [];
 
+    /// <summary>
+    /// Entities this card draws that aren't named in its config (an area card's lights, from the area
+    /// registry). With the config's own entity ids they say which state changes need a redraw.
+    /// </summary>
+    public virtual IEnumerable<string> ExtraEntities(RenderData data) => [];
+
     /// <summary>Needs that depend on live states (a media player's current artwork). Defaults to <see cref="Needs"/>.</summary>
     public virtual IEnumerable<DataNeed> NeedsFor(Func<string, EntityState?> state) => Needs;
 

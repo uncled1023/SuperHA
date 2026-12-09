@@ -19,6 +19,9 @@ public sealed class AreaCard(JsonElement config) : Card(config)
 
     public override IEnumerable<DataNeed> Needs => [AreaNeed.Instance];
 
+    public override IEnumerable<string> ExtraEntities(RenderData data) =>
+        data.Areas is { } registry && registry.Find(Config.Str("area")) is { } area ? registry.EntitiesIn(area.Id) : [];
+
     private List<string> Strings(string name, params string[] fallback)
     {
         var values = Config.Arr(name).Select(v => v.GetString()).OfType<string>().ToList();

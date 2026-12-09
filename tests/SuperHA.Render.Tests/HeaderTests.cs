@@ -52,4 +52,25 @@ public class HeaderTests
         var hits = Render(dashboard, 0).Hits;
         Assert.Equal(dashboard.Views.Count - 1, hits.Count(h => h.Action == TapAction.ShowView));
     }
+
+    [Fact]
+    public async Task WatchedEntities_AreTheConfigsPlusWhatCardsFindThemselves()
+    {
+        var source = new DemoSource(Path.Combine(AppContext.BaseDirectory, "demo"));
+        await source.StartAsync();
+        var view = View.Parse(JsonDocument.Parse("""
+            {"cards":[{"type":"tile","entity":"light.kitchen"},
+                      {"type":"entities","entities":["sensor.outdoor_temperature",{"entity":"lock.front_door"}]},
+                      {"type":"area","area":"hallway"}]}
+            """).RootElement.Clone());
+
+        var before = view.WatchedEntities(RenderData.Empty); // registry not loaded yet: the config's own entities
+        Assert.Equal(["light.kitchen", "lock.front_door", "sensor.outdoor_temperature"], before.Order().ToList());
+
+        var data = await new DataCache(source).PrepareAsync(view, Now);
+        var after = view.WatchedEntities(data);
+        Assert.Contains("light.hallway", after);            // in the hallway area, not in the config
+        Assert.Contains("binary_sensor.hallway_motion", after);
+        Assert.DoesNotContain("light.living_room", after);  // another area
+    }
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1
+
+- **The live preview no longer redraws every second.** It was told about every state change in HA, and a real HA changes something about once a second, so an open preview re-rendered constantly. Now it's only told when something on the view it shows changes (and once a minute, for the clock), both beside HA's dashboard and in the add-on's panel. After a tap it refreshes once more, in case the change isn't one the view watches.
+- On the tablet, an area card now redraws as soon as one of the area's lights or switches changes, not at the next minute.
+
 ## 0.9.0
 
 - **View tabs.** A dashboard with more than one view shows them as tabs in the header, the current one filled black: tap another to go there. The tablet remembers it (the screensaver shows the same view), and on HA's own dashboard page the e-ink preview moves HA to that view. When the tabs don't fit, the header shows "‹ View ›" to step through them.

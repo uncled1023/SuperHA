@@ -7,8 +7,8 @@
     <OutputType>Exe</OutputType>
     <ApplicationId>io.github.uncled1023.superha</ApplicationId>
     <ApplicationTitle>SuperHA</ApplicationTitle>
-    <ApplicationVersion>13</ApplicationVersion>
-    <ApplicationDisplayVersion>0.9.0</ApplicationDisplayVersion>
+    <ApplicationVersion>14</ApplicationVersion>
+    <ApplicationDisplayVersion>0.9.1</ApplicationDisplayVersion>
     <!-- The Supernote runs 64-bit ARM; skipping other ABIs keeps the APK small. -->
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
     <!-- Plain .apk (not .aab) for sideloading with adb. -->

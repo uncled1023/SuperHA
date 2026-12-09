@@ -93,7 +93,7 @@ internal sealed class DashboardController : IDisposable
         }
     }
 
-    /// <summary>Entities the current view mentions; changes to anything else don't cost a redraw.</summary>
+    /// <summary>Entities the current view's config mentions, until the first refresh adds what cards find themselves (<see cref="View.WatchedEntities"/>).</summary>
     private static HashSet<string> VisibleEntities(JsonElement config, int viewIndex)
     {
         var views = config.Arr("views").ToList();
@@ -117,6 +117,8 @@ internal sealed class DashboardController : IDisposable
             var view = dashboard.Views[Math.Clamp(_settings.ViewIndex, 0, dashboard.Views.Count - 1)];
             try { _data = await cache.PrepareAsync(view, DateTimeOffset.Now); }
             catch (Exception) { /* keep the last data */ }
+            // Now that the area registry and such are loaded, cards can say which entities they draw.
+            _visibleEntities = view.WatchedEntities(_data);
         }
         Redraw();
     }

@@ -179,12 +179,24 @@
       body: JSON.stringify({ dashboard: value("dashboard"), view: String(value("view") || 0), device: value("device"),
         orientation: value("orientation"), x, y, page }) });
     const result = await r.json().catch(() => ({}));
-    if (typeof result.view === "number") { $("view").value = String(result.view); page = 0; save(); refresh(); }
+    if (typeof result.view === "number") { $("view").value = String(result.view); page = 0; save(); listen(); refresh(); }
     else if (typeof result.page === "number" && result.page !== page) { page = result.page; refresh(); }
+    // The state change normally arrives as an update; this catches anything the view doesn't watch.
+    if (result.tapped) setTimeout(refresh, 1500);
   });
 
-  $("dashboard").addEventListener("change", async () => { $("view").value = ""; page = 0; await loadViews(); save(); refresh(); });
-  for (const id of ["view", "device", "orientation"]) $(id).addEventListener("change", () => { page = 0; save(); refresh(); });
+  // Updates only for the view on screen (and once a minute for the clock), not every state change in HA.
+  let events = null;
+  function listen() {
+    events?.close();
+    const query = new URLSearchParams({ dashboard: value("dashboard") || "", view: String(value("view") || 0) });
+    events = new EventSource("events?" + query);
+    events.onmessage = async () => { await status(); refresh(); };
+  }
+
+  $("dashboard").addEventListener("change", async () => { $("view").value = ""; page = 0; await loadViews(); save(); listen(); refresh(); });
+  $("view").addEventListener("change", () => { page = 0; save(); listen(); refresh(); });
+  for (const id of ["device", "orientation"]) $(id).addEventListener("change", () => { page = 0; save(); refresh(); });
   $("eink").addEventListener("change", () => { save(); refresh(); });
 
   (async () => {
@@ -194,8 +206,7 @@
     await loadDashboards();
     loadToggle(false);
     refresh();
-    const events = new EventSource("events");
-    events.onmessage = async () => { await status(); refresh(); };
+    listen();
   })();
 </script>
 </body>

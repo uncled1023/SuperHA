@@ -46,6 +46,20 @@ public sealed class View
     public IReadOnlyList<Section> Sections { get; private init; } = [];
     public string? Strategy { get; private init; }
 
+    /// <summary>The view's raw Lovelace config.</summary>
+    public JsonElement Config { get; private init; }
+
+    /// <summary>
+    /// Entities whose state changes show on this view: every entity its config names, plus the ones
+    /// cards find for themselves (an area's devices). Changes to anything else needn't cost a redraw.
+    /// </summary>
+    public HashSet<string> WatchedEntities(RenderData data)
+    {
+        var set = Config.FindEntityIds().ToHashSet();
+        foreach (var card in AllCards()) set.UnionWith(card.ExtraEntities(data));
+        return set;
+    }
+
     /// <summary>Every card in the view, including those inside stacks, grids and sections.</summary>
     public IEnumerable<Card> AllCards()
     {
@@ -77,6 +91,7 @@ public sealed class View
             Cards = CardFactory.CreateAll(v.Arr("cards")),
             Sections = v.Arr("sections").Select(Section.Parse).ToList(),
             Strategy = v.Obj("strategy").Str("type"),
+            Config = v.Clone(),
         };
     }
 }

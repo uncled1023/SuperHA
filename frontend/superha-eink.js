@@ -101,7 +101,10 @@
       this.page = page;
       this.ensurePanel();
       this.layout();
-      if (changed) this.refresh();
+      if (changed) {
+        if (this.ingress) this.listen(); // updates for the view now showing
+        this.refresh();
+      }
     }
 
     teardown() {
@@ -247,15 +250,22 @@
       try {
         await this.ensureIngress();
         this.setStatus("Live");
-        this.events?.close();
-        this.events = new EventSource(`${this.ingress}/events`);
-        this.events.onmessage = () => this.refresh();
-        this.events.onerror = () => this.setStatus("Reconnecting…");
-        this.events.onopen = () => this.setStatus("Live");
+        this.listen();
         this.refresh();
       } catch (err) {
         this.showMessage(err.message || String(err));
       }
+    }
+
+    // Updates only for this view: the add-on sends one when something on it changes (and once a
+    // minute for the clock), not for every state change in HA.
+    listen() {
+      this.events?.close();
+      const query = new URLSearchParams({ dashboard: this.page?.dashboard ?? "", view: this.page?.view ?? "" });
+      this.events = new EventSource(`${this.ingress}/events?${query}`);
+      this.events.onmessage = () => this.refresh();
+      this.events.onerror = () => this.setStatus("Reconnecting…");
+      this.events.onopen = () => this.setStatus("Live");
     }
 
     async ensureIngress() {
@@ -354,6 +364,8 @@
       const result = await r.json().catch(() => ({}));
       if (typeof result.viewPath === "string") this.navigate(result.viewPath);
       else if (typeof result.page === "number" && result.page !== this.pageIndex) { this.pageIndex = result.page; this.refresh(); }
+      // The state change normally arrives as an update; this catches anything the view doesn't watch.
+      if (result.tapped) setTimeout(() => this.refresh(), 1500);
     }
 
     // A tab in the e-ink header was tapped: move HA itself to that view, the way HA's own tabs do,
