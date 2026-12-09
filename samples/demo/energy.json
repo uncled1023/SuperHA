@@ -1,8 +1,11 @@
 {
   "energy_sources": [
-    {"type": "grid", "stat_energy_from": "sensor.grid_import", "stat_energy_to": "sensor.grid_export_return", "stat_cost": null},
-    {"type": "solar", "stat_energy_from": "sensor.solar_production", "config_entry_solar_forecast": null},
-    {"type": "battery", "stat_energy_from": "sensor.battery_discharge", "stat_energy_to": "sensor.battery_charge"}
+    {"type": "grid", "stat_energy_from": "sensor.grid_import", "stat_energy_to": "sensor.grid_export_return", "stat_cost": null,
+     "number_energy_price": 0.31},
+    {"type": "solar", "stat_energy_from": "sensor.solar_production", "config_entry_solar_forecast": ["demo_forecast"]},
+    {"type": "battery", "stat_energy_from": "sensor.battery_discharge", "stat_energy_to": "sensor.battery_charge"},
+    {"type": "gas", "stat_energy_from": "sensor.gas_meter", "stat_cost": "sensor.gas_cost"},
+    {"type": "water", "stat_energy_from": "sensor.water_meter"}
   ],
   "device_consumption": [
     {"stat_consumption": "sensor.heat_pump_energy", "name": "Heat pump"},

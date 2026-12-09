@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0
+
+- **The rest of the energy cards**, so every card on HA's energy dashboard now has an e-ink version (today, like the others):
+  - `energy-solar-graph`: solar production per hour, with a forecast integration's forecast as a dashed line.
+  - `energy-gas-graph` and `energy-water-graph`: use per hour in the meter's own unit (m³, L...), with the total and cost.
+  - `energy-devices-graph`: each tracked device's total as a bar, biggest first (nested devices in grey).
+  - `energy-devices-detail-graph`: use per hour split by device: the four biggest get their own fill, then the other devices, then "Untracked".
+  - `energy-sources-table`: every source's energy and cost, money back from the grid as minus, and the total cost today. Costs come from the cost statistic set in HA, or the one HA makes from a price.
+  - The four gauges: self-sufficiency, solar used at home, low-carbon energy used (needs the CO2 Signal / Electricity Maps integration) and grid neutrality (filled from the middle, towards "Taken" or "Returned").
+
 ## 0.7.0
 
 - **Everyday cards.** Twelve more of HA's built-in cards now have e-ink versions:

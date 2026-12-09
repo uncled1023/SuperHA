@@ -414,6 +414,84 @@
           ]
         }
       ]
+    },
+    {
+      "title": "Energy",
+      "path": "energy",
+      "type": "sections",
+      "max_columns": 4,
+      "sections": [
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "energy-date-selection"
+            },
+            {
+              "type": "energy-usage-graph",
+              "title": "Energy usage"
+            },
+            {
+              "type": "energy-solar-graph",
+              "title": "Solar production"
+            },
+            {
+              "type": "energy-self-sufficiency-gauge",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "energy-solar-consumed-gauge",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "energy-carbon-consumed-gauge",
+              "grid_options": {
+                "columns": 6
+              }
+            },
+            {
+              "type": "energy-grid-neutrality-gauge",
+              "grid_options": {
+                "columns": 6
+              }
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "energy-sources-table",
+              "title": "Sources"
+            },
+            {
+              "type": "energy-gas-graph",
+              "title": "Gas consumption"
+            },
+            {
+              "type": "energy-water-graph",
+              "title": "Water consumption"
+            }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            {
+              "type": "energy-devices-graph",
+              "title": "Individual devices total usage"
+            },
+            {
+              "type": "energy-devices-detail-graph",
+              "title": "Individual devices detail usage"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

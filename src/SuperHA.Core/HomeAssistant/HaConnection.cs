@@ -226,6 +226,48 @@ public sealed class HaConnection : IDashboardSource
 
     private static JsonArray Strings(IEnumerable<string> values) => new(values.Select(v => (JsonNode)JsonValue.Create(v)!).ToArray());
 
+    public async Task<JsonElement> GetEnergyInfoAsync(CancellationToken ct = default) =>
+        await RequireClient().CommandAsync("energy/info", ct).ConfigureAwait(false);
+
+    public async Task<string?> GetCurrencyAsync(CancellationToken ct = default) =>
+        Json.Text(await RequireClient().CommandAsync("get_config", ct).ConfigureAwait(false), "currency");
+
+    public async Task<string?> GetCo2SignalEntityAsync(CancellationToken ct = default)
+    {
+        var registry = await RequireClient().CommandAsync("config/entity_registry/list_for_display", ct).ConfigureAwait(false);
+        if (!registry.TryGetProperty("entities", out var entities) || entities.ValueKind != JsonValueKind.Array) return null;
+        // The integration has two sensors, carbon intensity (gCO2eq/kWh) and fossil fuel percentage (%): the energy cards use the second.
+        return entities.EnumerateArray()
+            .Where(e => Json.Text(e, "pl") == "co2signal")
+            .Select(e => Json.Text(e, "ei"))
+            .OfType<string>()
+            .FirstOrDefault(id => States.Get(id)?.Unit == "%");
+    }
+
+    public async Task<IReadOnlyDictionary<DateTimeOffset, double>> GetFossilEnergyAsync(IReadOnlyCollection<string> energyStatisticIds,
+        string co2StatisticId, DateTimeOffset start, DateTimeOffset end, string period, CancellationToken ct = default)
+    {
+        var result = await RequireClient().CommandAsync(new JsonObject
+        {
+            ["type"] = "energy/fossil_energy_consumption",
+            ["start_time"] = Iso(start),
+            ["end_time"] = Iso(end),
+            ["energy_statistic_ids"] = Strings(energyStatisticIds),
+            ["co2_statistic_id"] = co2StatisticId,
+            ["period"] = period,
+        }, ct).ConfigureAwait(false);
+        var map = new Dictionary<DateTimeOffset, double>();
+        if (result.ValueKind == JsonValueKind.Object)
+            foreach (var p in result.EnumerateObject())
+                if (p.Value.ValueKind == JsonValueKind.Number
+                    && DateTimeOffset.TryParse(p.Name, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var t))
+                    map[t] = p.Value.GetDouble();
+        return map;
+    }
+
+    public async Task<JsonElement> GetSolarForecastAsync(CancellationToken ct = default) =>
+        await RequireClient().CommandAsync("energy/solar_forecast", ct).ConfigureAwait(false);
+
     public async Task<IReadOnlyDictionary<string, List<StatisticRow>>> GetStatisticRowsAsync(IReadOnlyCollection<string> statisticIds,
         DateTimeOffset start, DateTimeOffset end, string period, IReadOnlyCollection<string> types, CancellationToken ct = default)
     {

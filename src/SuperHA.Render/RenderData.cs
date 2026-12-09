@@ -119,7 +119,24 @@ public sealed class RenderData(
 }
 
 /// <summary>The energy settings and today's figures (Day is null when no energy is configured).</summary>
-public sealed record EnergyState(EnergyPrefs Prefs, EnergyDay? Day, DateTimeOffset Fetched);
+public sealed record EnergyState(EnergyPrefs Prefs, EnergyDay? Day, DateTimeOffset Fetched)
+{
+    /// <summary>Cost statistic of each priced energy statistic (grid, return, gas, water).</summary>
+    public IReadOnlyDictionary<string, string> Costs { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>HA's currency code (USD, EUR...), if known.</summary>
+    public string? Currency { get; init; }
+
+    /// <summary>Grid energy from fossil fuels each hour (CO2 Signal); null without it.</summary>
+    public double[]? FossilHours { get; init; }
+
+    /// <summary>Forecast solar production each hour, kWh; null without a forecast integration.</summary>
+    public double[]? SolarForecast { get; init; }
+
+    /// <summary>Today's cost of one energy statistic, or null if it isn't priced.</summary>
+    public double? CostOf(string statistic) =>
+        Day is not null && Costs.TryGetValue(statistic, out var cost) ? Day.TotalOf(cost) : null;
+}
 
 /// <summary>A camera snapshot, already greyscale and scaled down, and when it was taken. Null image: the camera gave none.</summary>
 public sealed record CameraStill(SKImage? Image, DateTimeOffset Taken);
@@ -397,13 +414,64 @@ public sealed class DataCache
                 _energy = new EnergyState(prefs, null, now);
                 return;
             }
-            var ids = prefs.AllStatistics.ToList();
+            // Costs: set in the settings, or made by HA from a price (energy/info).
+            var costs = prefs.CostStats;
+            await Guard(async () => costs = prefs.ResolveCosts(await source.GetEnergyInfoAsync(ct).ConfigureAwait(false))).ConfigureAwait(false);
+            var ids = prefs.AllStatistics.Concat(costs.Values).Distinct().ToList();
             var midnight = new DateTimeOffset(now.LocalDateTime.Date, now.Offset);
             var hourStart = new DateTimeOffset(now.LocalDateTime.Date.AddHours(now.LocalDateTime.Hour), now.Offset);
             var hourly = await source.GetStatisticsAsync(ids, midnight, now, "hour", ct).ConfigureAwait(false);
             var recent = await source.GetStatisticsAsync(ids, hourStart.AddHours(-1), now, "5minute", ct).ConfigureAwait(false);
-            _energy = new EnergyState(prefs, EnergyDay.Build(prefs, now.LocalDateTime.Date, hourly, recent), now);
+            var day = EnergyDay.Build(prefs, now.LocalDateTime.Date, hourly, recent);
+
+            // The extras are optional: any of them failing leaves the rest of the energy cards working.
+            if (_currency is null) await Guard(async () => _currency = await source.GetCurrencyAsync(ct).ConfigureAwait(false) ?? "").ConfigureAwait(false);
+            if (_co2Entity is null) await Guard(async () => _co2Entity = await source.GetCo2SignalEntityAsync(ct).ConfigureAwait(false) ?? "").ConfigureAwait(false);
+            double[]? fossil = null;
+            if (_co2Entity is { Length: > 0 } co2 && prefs.GridIn.Count > 0)
+                await Guard(async () =>
+                {
+                    var byHour = await source.GetFossilEnergyAsync(prefs.GridIn, co2, midnight, now, "hour", ct).ConfigureAwait(false);
+                    fossil = new double[24];
+                    foreach (var (start, kwh) in byHour)
+                        if (start.LocalDateTime.Date == now.LocalDateTime.Date) fossil[start.LocalDateTime.Hour] += kwh;
+                }).ConfigureAwait(false);
+            double[]? forecast = null;
+            if (prefs.SolarForecasts.Count > 0)
+                await Guard(async () => forecast = SolarForecastHours(await source.GetSolarForecastAsync(ct).ConfigureAwait(false), prefs.SolarForecasts,
+                    now.LocalDateTime.Date)).ConfigureAwait(false);
+
+            _energy = new EnergyState(prefs, day, now)
+            {
+                Costs = costs, Currency = _currency is { Length: > 0 } c ? c : null, FossilHours = fossil, SolarForecast = forecast,
+            };
         }).ConfigureAwait(false);
+    }
+
+    private string? _currency, _co2Entity;
+
+    /// <summary>
+    /// Today's forecast per hour in kWh, summed over the solar forecast entries:
+    /// <c>{"entry_id": {"wh_hours": {"2026-12-08T10:00:00+00:00": 1200}}}</c>.
+    /// </summary>
+    public static double[]? SolarForecastHours(System.Text.Json.JsonElement result, IEnumerable<string> entries, DateTime date)
+    {
+        var hours = new double[24];
+        var any = false;
+        foreach (var entry in entries)
+        {
+            var wh = result.Obj(entry).Obj("wh_hours");
+            if (wh.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
+            foreach (var p in wh.EnumerateObject())
+            {
+                if (p.Value.ValueKind != System.Text.Json.JsonValueKind.Number
+                    || !DateTimeOffset.TryParse(p.Name, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var t)
+                    || t.LocalDateTime.Date != date) continue;
+                hours[t.LocalDateTime.Hour] += p.Value.GetDouble() / 1000;
+                any = true;
+            }
+        }
+        return any ? hours : null;
     }
 
     private async Task LoadCamerasAsync(List<string> cameras, DateTimeOffset now, CancellationToken ct)

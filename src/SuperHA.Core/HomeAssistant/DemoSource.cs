@@ -259,17 +259,34 @@ public sealed class DemoSource(string folder) : IDashboardSource
         var map = new Dictionary<string, List<StatisticChange>>();
         foreach (var id in statisticIds)
         {
-            var scale = 0.2 + (Math.Abs(StableHash(id)) % 100) / 100.0;
-            var solar = id.Contains("solar", StringComparison.OrdinalIgnoreCase);
-            var returned = id.Contains("return", StringComparison.OrdinalIgnoreCase) || id.Contains("export", StringComparison.OrdinalIgnoreCase);
+            // A cost follows the energy it prices: grid_import_cost is grid_import at 0.31 a kWh,
+            // grid_export_compensation is grid_export_return at 0.08, gas_cost is the gas at 1.10 a m³.
+            var (basis, price) = id switch
+            {
+                _ when id.EndsWith("_compensation", StringComparison.Ordinal) => (id[..^"_compensation".Length] + "_return", 0.08),
+                _ when id.Contains("gas", StringComparison.OrdinalIgnoreCase) && id.EndsWith("_cost", StringComparison.Ordinal) => ("sensor.gas_meter", 1.10),
+                _ when id.EndsWith("_cost", StringComparison.Ordinal) => (id[..^"_cost".Length], 0.31),
+                _ => (id, 1.0),
+            };
+            var gas = basis.Contains("gas", StringComparison.OrdinalIgnoreCase);
+            var water = basis.Contains("water", StringComparison.OrdinalIgnoreCase);
+            var scale = gas || water ? 1 : 0.2 + (Math.Abs(StableHash(basis)) % 100) / 100.0;
+            var solar = basis.Contains("solar", StringComparison.OrdinalIgnoreCase);
+            var returned = basis.Contains("return", StringComparison.OrdinalIgnoreCase) || basis.Contains("export", StringComparison.OrdinalIgnoreCase);
             var list = new List<StatisticChange>();
             for (var t = start; t + step <= end + TimeSpan.FromSeconds(1); t += step)
             {
                 var hour = t.LocalDateTime.Hour + t.LocalDateTime.Minute / 60.0;
                 var daylight = Math.Max(0, Math.Sin((hour - 6) / 12 * Math.PI));
                 var household = 0.25 + 0.6 * Math.Exp(-Math.Pow(hour - 8, 2) / 3) + 0.9 * Math.Exp(-Math.Pow(hour - 19, 2) / 4);
-                var perHour = solar ? 2.4 * daylight : returned ? 1.2 * Math.Max(0, daylight - 0.55) : household;
-                list.Add(new StatisticChange(t, t + step, Math.Round(perHour * scale * step.TotalHours, 3)));
+                // Gas heats mornings and evenings (m³), water comes in bursts (L).
+                var heating = 0.05 + 0.5 * Math.Exp(-Math.Pow(hour - 7, 2) / 2) + 0.4 * Math.Exp(-Math.Pow(hour - 18.5, 2) / 3);
+                var perHour = solar ? 2.4 * daylight
+                    : returned ? 1.2 * Math.Max(0, daylight - 0.55)
+                    : gas ? heating
+                    : water ? (hour is >= 6.5 and < 8.5 or >= 18 and < 21.5 ? 45 + (hour * 7 % 25) : hour is >= 23 or < 6 ? 0 : 6)
+                    : household;
+                list.Add(new StatisticChange(t, t + step, Math.Round(perHour * scale * price * step.TotalHours, 3)));
             }
             map[id] = list;
         }
@@ -393,6 +410,49 @@ public sealed class DemoSource(string folder) : IDashboardSource
 
     /// <summary>The demo folder's <c>camera.jpg</c>, for every picture (media artwork too).</summary>
     public Task<byte[]?> GetImageAsync(string url, CancellationToken ct = default) => GetCameraImageAsync("", ct);
+
+    /// <summary>The grid's price makes a cost statistic, as HA does for a fixed price.</summary>
+    public Task<JsonElement> GetEnergyInfoAsync(CancellationToken ct = default)
+    {
+        using var doc = JsonDocument.Parse("""{"cost_sensors":{"sensor.grid_import":"sensor.grid_import_cost","sensor.grid_export_return":"sensor.grid_export_compensation"},"solar_forecast_domains":["demo"]}""");
+        return Task.FromResult(doc.RootElement.Clone());
+    }
+
+    public Task<string?> GetCurrencyAsync(CancellationToken ct = default) => Task.FromResult<string?>("EUR");
+
+    public Task<string?> GetCo2SignalEntityAsync(CancellationToken ct = default) =>
+        Task.FromResult(States.Get("sensor.grid_fossil_fuel_percentage") is null ? null : (string?)"sensor.grid_fossil_fuel_percentage");
+
+    /// <summary>A fossil share of the grid energy that drifts through the day (cleaner around midday).</summary>
+    public async Task<IReadOnlyDictionary<DateTimeOffset, double>> GetFossilEnergyAsync(IReadOnlyCollection<string> energyStatisticIds,
+        string co2StatisticId, DateTimeOffset start, DateTimeOffset end, string period, CancellationToken ct = default)
+    {
+        var map = new Dictionary<DateTimeOffset, double>();
+        foreach (var rows in (await GetStatisticsAsync(energyStatisticIds, start, end, period, ct)).Values)
+            foreach (var row in rows)
+            {
+                var share = 0.45 - 0.2 * Math.Max(0, Math.Sin((row.Start.LocalDateTime.Hour - 6) / 12.0 * Math.PI));
+                map[row.Start] = map.GetValueOrDefault(row.Start) + Math.Round(row.Change * share, 3);
+            }
+        return map;
+    }
+
+    /// <summary>A forecast a little above what the demo solar statistic produces.</summary>
+    public Task<JsonElement> GetSolarForecastAsync(CancellationToken ct = default)
+    {
+        var hours = new System.Text.Json.Nodes.JsonObject();
+        var scale = 0.2 + (Math.Abs(StableHash("sensor.solar_production")) % 100) / 100.0;
+        for (var h = 0; h < 24; h++)
+        {
+            var daylight = Math.Max(0, Math.Sin((h + 0.5 - 6) / 12 * Math.PI));
+            if (daylight <= 0) continue;
+            var time = new DateTimeOffset(DateTime.Today.AddHours(h));
+            hours[time.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture)] = Math.Round(2.4 * daylight * scale * 1.15 * 1000);
+        }
+        var root = new System.Text.Json.Nodes.JsonObject { ["demo_forecast"] = new System.Text.Json.Nodes.JsonObject { ["wh_hours"] = hours } };
+        using var doc = JsonDocument.Parse(root.ToJsonString());
+        return Task.FromResult(doc.RootElement.Clone());
+    }
 
     /// <summary>The demo folder's <c>camera.jpg</c>, for every camera.</summary>
     public async Task<byte[]?> GetCameraImageAsync(string cameraEntity, CancellationToken ct = default)

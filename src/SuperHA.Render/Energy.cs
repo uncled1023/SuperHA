@@ -20,30 +20,57 @@ public sealed record EnergyDevice(string Statistic, string? Name, string? Includ
 public sealed record EnergyPrefs(IReadOnlyList<string> GridIn, IReadOnlyList<string> GridOut, IReadOnlyList<string> Solar,
     IReadOnlyList<string> BatteryOut, IReadOnlyList<string> BatteryIn, IReadOnlyList<EnergyDevice> Devices)
 {
-    public bool IsEmpty => GridIn.Count + Solar.Count + BatteryOut.Count == 0;
+    /// <summary>Gas meters (in kWh, m³ or ft³, whatever the statistic records).</summary>
+    public IReadOnlyList<string> Gas { get; init; } = [];
+
+    /// <summary>Water meters (L, gal, m³...).</summary>
+    public IReadOnlyList<string> Water { get; init; } = [];
+
+    /// <summary>Cost statistics set in the settings (<c>stat_cost</c>, <c>stat_compensation</c>), by the energy statistic they price.</summary>
+    public IReadOnlyDictionary<string, string> CostStats { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Config entries of solar forecast integrations (<c>config_entry_solar_forecast</c>).</summary>
+    public IReadOnlyList<string> SolarForecasts { get; init; } = [];
+
+    public bool IsEmpty => GridIn.Count + Solar.Count + BatteryOut.Count + Gas.Count + Water.Count + Devices.Count == 0;
 
     public IEnumerable<string> AllStatistics =>
-        GridIn.Concat(GridOut).Concat(Solar).Concat(BatteryOut).Concat(BatteryIn).Concat(Devices.Select(d => d.Statistic)).Distinct();
+        GridIn.Concat(GridOut).Concat(Solar).Concat(BatteryOut).Concat(BatteryIn).Concat(Gas).Concat(Water)
+            .Concat(Devices.Select(d => d.Statistic)).Distinct();
 
     public static EnergyPrefs Parse(JsonElement prefs)
     {
-        List<string> gridIn = [], gridOut = [], solar = [], batteryOut = [], batteryIn = [];
+        List<string> gridIn = [], gridOut = [], solar = [], batteryOut = [], batteryIn = [], gas = [], water = [], forecasts = [];
+        var costs = new Dictionary<string, string>();
+        void Cost(JsonElement e, string stat, string field)
+        {
+            if (e.Str(field) is { } cost) costs[stat] = cost;
+        }
         foreach (var source in prefs.Arr("energy_sources"))
         {
             switch (source.Str("type"))
             {
                 case "grid":
-                    gridIn.AddRange(source.Arr("flow_from").Select(f => f.Str("stat_energy_from")).OfType<string>());
-                    gridOut.AddRange(source.Arr("flow_to").Select(f => f.Str("stat_energy_to")).OfType<string>());
-                    if (source.Str("stat_energy_from") is { } from) gridIn.Add(from);
-                    if (source.Str("stat_energy_to") is { } to) gridOut.Add(to);
+                    foreach (var f in source.Arr("flow_from"))
+                        if (f.Str("stat_energy_from") is { } s) { gridIn.Add(s); Cost(f, s, "stat_cost"); }
+                    foreach (var f in source.Arr("flow_to"))
+                        if (f.Str("stat_energy_to") is { } s) { gridOut.Add(s); Cost(f, s, "stat_compensation"); }
+                    if (source.Str("stat_energy_from") is { } from) { gridIn.Add(from); Cost(source, from, "stat_cost"); }
+                    if (source.Str("stat_energy_to") is { } to) { gridOut.Add(to); Cost(source, to, "stat_compensation"); }
                     break;
                 case "solar":
                     if (source.Str("stat_energy_from") is { } produced) solar.Add(produced);
+                    forecasts.AddRange(source.Arr("config_entry_solar_forecast").Select(f => f.GetString()).OfType<string>());
                     break;
                 case "battery":
                     if (source.Str("stat_energy_from") is { } discharged) batteryOut.Add(discharged);
                     if (source.Str("stat_energy_to") is { } charged) batteryIn.Add(charged);
+                    break;
+                case "gas":
+                    if (source.Str("stat_energy_from") is { } g) { gas.Add(g); Cost(source, g, "stat_cost"); }
+                    break;
+                case "water":
+                    if (source.Str("stat_energy_from") is { } w) { water.Add(w); Cost(source, w, "stat_cost"); }
                     break;
             }
         }
@@ -51,7 +78,24 @@ public sealed record EnergyPrefs(IReadOnlyList<string> GridIn, IReadOnlyList<str
             .Where(d => d.Str("stat_consumption") is not null)
             .Select(d => new EnergyDevice(d.Str("stat_consumption")!, d.Str("name"), d.Str("included_in_stat")))
             .ToList();
-        return new EnergyPrefs(gridIn, gridOut, solar, batteryOut, batteryIn, devices);
+        return new EnergyPrefs(gridIn, gridOut, solar, batteryOut, batteryIn, devices)
+        {
+            Gas = gas, Water = water, CostStats = costs, SolarForecasts = forecasts.Distinct().ToList(),
+        };
+    }
+
+    /// <summary>
+    /// Cost statistics for each priced energy statistic: the ones set explicitly, else the ones HA
+    /// made for a price (<c>energy/info</c>'s <c>cost_sensors</c>: energy statistic → cost entity).
+    /// </summary>
+    public IReadOnlyDictionary<string, string> ResolveCosts(JsonElement energyInfo)
+    {
+        var map = new Dictionary<string, string>(CostStats);
+        var sensors = energyInfo.Obj("cost_sensors");
+        if (sensors.ValueKind == JsonValueKind.Object)
+            foreach (var p in sensors.EnumerateObject())
+                if (p.Value.ValueKind == JsonValueKind.String && !map.ContainsKey(p.Name)) map[p.Name] = p.Value.GetString()!;
+        return map;
     }
 }
 
@@ -69,6 +113,14 @@ public sealed record EnergyHour(DateTimeOffset Start, double FromGrid, double To
 public sealed record EnergyDay(DateTime Date, IReadOnlyList<EnergyHour> Hours, IReadOnlyList<(EnergyDevice Device, double Kwh)> Devices,
     bool HasSolar, bool HasBattery, bool HasReturn)
 {
+    /// <summary>Every fetched statistic hour by hour (energy in kWh; gas, water and costs in their own units).</summary>
+    public IReadOnlyDictionary<string, double[]> ByStatistic { get; init; } = new Dictionary<string, double[]>();
+
+    /// <summary>One statistic's 24 hours (zeros if it wasn't fetched).</summary>
+    public double[] HoursOf(string statistic) => ByStatistic.TryGetValue(statistic, out var h) ? h : new double[24];
+
+    public double TotalOf(string statistic) => HoursOf(statistic).Sum();
+
     public double FromGrid => Hours.Sum(h => h.FromGrid);
     public double ToGrid => Hours.Sum(h => h.ToGrid);
     public double Solar => Hours.Sum(h => h.Solar);
@@ -116,6 +168,10 @@ public sealed record EnergyDay(DateTime Date, IReadOnlyList<EnergyHour> Hours, I
         var hours = Enumerable.Range(0, 24).Select(h => new EnergyHour(
             new DateTimeOffset(date.AddHours(h)), gridIn[h], gridOut[h], solar[h], batteryOut[h], batteryIn[h])).ToList();
         var devices = prefs.Devices.Select(d => (d, Sum([d.Statistic]).Sum())).ToList();
-        return new EnergyDay(date, hours, devices, prefs.Solar.Count > 0, prefs.BatteryOut.Count > 0, prefs.GridOut.Count > 0);
+        var byStatistic = hourly.Keys.Concat(recent.Keys).Concat(prefs.AllStatistics).Distinct().ToDictionary(id => id, id => Sum([id]));
+        return new EnergyDay(date, hours, devices, prefs.Solar.Count > 0, prefs.BatteryOut.Count > 0, prefs.GridOut.Count > 0)
+        {
+            ByStatistic = byStatistic,
+        };
     }
 }

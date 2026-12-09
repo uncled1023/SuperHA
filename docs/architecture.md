@@ -49,7 +49,7 @@ Drawing is synchronous, but some cards need data that has to be fetched first. A
 | Calendar events | `calendar.get_events` (`call_service` with `return_response`) | 10 min, or until that calendar entity changes state (it does as events start and end) |
 | History | `history/history_during_period` (minimal response, no attributes) | 5 min; graphs add the live state at "now" themselves |
 | Forecast | `weather.get_forecasts` (`call_service` with `return_response`) | 30 min, or until the weather entity changes |
-| Energy (today) | `energy/get_prefs`, then `recorder/statistics_during_period` (type `change`, kWh): hourly since midnight, plus 5-minute rows for the hour the hourly ones don't cover yet | 5 min |
+| Energy (today) | `energy/get_prefs` and `energy/info` (costs HA makes from prices), then `recorder/statistics_during_period` (type `change`, kWh) for every source, device and cost: hourly since midnight, plus 5-minute rows for the hour the hourly ones don't cover yet. Also `energy/fossil_energy_consumption` when CO2 Signal is set up, and `energy/solar_forecast` when a forecast is | 5 min |
 | Statistics | `recorder/statistics_during_period` (statistics-graph) and `recorder/statistic_during_period` (statistic card) | 10 min |
 | To-do items | `todo/item/list` | 10 min, or until the list entity changes state (its state is the open item count) |
 | Logbook | `logbook/get_events` | 5 min; state changes are added as they happen |

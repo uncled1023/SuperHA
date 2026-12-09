@@ -53,6 +53,25 @@ public interface IDashboardSource : IAsyncDisposable
     Task<IReadOnlyDictionary<string, List<StatisticChange>>> GetStatisticsAsync(IReadOnlyCollection<string> statisticIds,
         DateTimeOffset start, DateTimeOffset end, string period, CancellationToken ct = default);
 
+    /// <summary><c>energy/info</c>: the cost statistics HA makes from prices (<c>cost_sensors</c>) and solar forecast domains.</summary>
+    Task<JsonElement> GetEnergyInfoAsync(CancellationToken ct = default);
+
+    /// <summary>The currency set in HA (USD, EUR...), or null.</summary>
+    Task<string?> GetCurrencyAsync(CancellationToken ct = default);
+
+    /// <summary>The CO2 Signal (Electricity Maps) grid fossil fuel percentage sensor, or null if that integration isn't set up.</summary>
+    Task<string?> GetCo2SignalEntityAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Grid energy that came from fossil fuels per period (<c>energy/fossil_energy_consumption</c>),
+    /// from these energy statistics and the fossil percentage statistic.
+    /// </summary>
+    Task<IReadOnlyDictionary<DateTimeOffset, double>> GetFossilEnergyAsync(IReadOnlyCollection<string> energyStatisticIds, string co2StatisticId,
+        DateTimeOffset start, DateTimeOffset end, string period, CancellationToken ct = default);
+
+    /// <summary>Solar production forecasts (<c>energy/solar_forecast</c>): <c>{"entry_id": {"wh_hours": {time: Wh}}}</c>.</summary>
+    Task<JsonElement> GetSolarForecastAsync(CancellationToken ct = default);
+
     /// <summary>
     /// Long-term statistics per period (<c>recorder/statistics_during_period</c>) with the given
     /// <paramref name="types"/> (mean, min, max, sum, state, change). <paramref name="period"/> is
