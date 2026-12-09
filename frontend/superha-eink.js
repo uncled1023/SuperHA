@@ -352,7 +352,16 @@
         }),
       });
       const result = await r.json().catch(() => ({}));
-      if (typeof result.page === "number" && result.page !== this.pageIndex) { this.pageIndex = result.page; this.refresh(); }
+      if (typeof result.viewPath === "string") this.navigate(result.viewPath);
+      else if (typeof result.page === "number" && result.page !== this.pageIndex) { this.pageIndex = result.page; this.refresh(); }
+    }
+
+    // A tab in the e-ink header was tapped: move HA itself to that view, the way HA's own tabs do,
+    // and the preview follows on the next tick.
+    navigate(viewPath) {
+      const dashboard = this.page?.dashboard || "lovelace";
+      history.pushState(null, "", `/${dashboard}/${encodeURIComponent(viewPath)}`);
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
     }
 
     showMessage(text) {

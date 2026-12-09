@@ -103,14 +103,23 @@ app.MapPost("/api/tap", async (TapRequest tap, CancellationToken ct) =>
     var result = (await RenderAsync(Profile(tap.Device, tap.Orientation), tap.Dashboard, tap.View, tap.Page, false, ct)).Result;
     var hit = result?.Hits.LastOrDefault(h => h.Rect.Contains(tap.X, tap.Y));
     var page = result?.Page ?? 0;
+    int? showView = null;
+    string? viewPath = null;
     switch (hit?.Action)
     {
+        case TapAction.ShowView:
+            // The page decides where to go; HA's own dashboard toggle navigates HA by the view's path, as HA's tabs do.
+            showView = hit.Target;
+            page = 0;
+            var views = Dashboard.Parse(await source.GetDashboardConfigAsync(NullIfEmpty(tap.Dashboard), ct)).Views;
+            viewPath = hit.Target < views.Count && views[hit.Target].Path is { Length: > 0 } p ? p : hit.Target.ToString();
+            break;
         case TapAction.Toggle: await source.CallServiceAsync("homeassistant", "toggle", hit.EntityId, ct: ct); break;
         case TapAction.Service when hit.Call is { } call: await source.CallServiceAsync(call.Domain, call.Service, call.EntityId, call.Data, ct); break;
         case TapAction.PageNext: page++; break;
         case TapAction.PagePrevious: page--; break;
     }
-    return Results.Json(new { tapped = hit?.EntityId is { Length: > 0 } id ? id : null, page });
+    return Results.Json(new { tapped = hit?.EntityId is { Length: > 0 } id ? id : null, page, view = showView, viewPath });
 });
 
 // Server-sent events: one message per (throttled) change, so the page reloads the image.

@@ -179,7 +179,8 @@
       body: JSON.stringify({ dashboard: value("dashboard"), view: String(value("view") || 0), device: value("device"),
         orientation: value("orientation"), x, y, page }) });
     const result = await r.json().catch(() => ({}));
-    if (typeof result.page === "number" && result.page !== page) { page = result.page; refresh(); }
+    if (typeof result.view === "number") { $("view").value = String(result.view); page = 0; save(); refresh(); }
+    else if (typeof result.page === "number" && result.page !== page) { page = result.page; refresh(); }
   });
 
   $("dashboard").addEventListener("change", async () => { $("view").value = ""; page = 0; await loadViews(); save(); refresh(); });

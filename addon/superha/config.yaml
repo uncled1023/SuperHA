@@ -1,5 +1,5 @@
 name: SuperHA
-version: "0.8.1"
+version: "0.9.0"
 slug: superha
 description: See your dashboards exactly as the SuperHA app draws them on a Supernote e-ink tablet.
 url: https://github.com/uncled1023/SuperHA

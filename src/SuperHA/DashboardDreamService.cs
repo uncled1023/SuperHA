@@ -29,6 +29,12 @@ public class DashboardDreamService : DreamService
         var board = new BoardView(this);
         board.LongPressed += (_, _) => Finish();
         _controller = new DashboardController(this, board);
+        // The gear: leave the screensaver for Settings.
+        _controller.SettingsRequested += () =>
+        {
+            StartActivity(new Android.Content.Intent(this, typeof(SettingsActivity)).AddFlags(Android.Content.ActivityFlags.NewTask));
+            Finish();
+        };
         SetContentView(board);
     }
 

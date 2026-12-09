@@ -20,8 +20,9 @@ public sealed record DeviceProfile(string Id, string Name, int Width, int Height
 /// <param name="Page">Which page of the view, from 0; clamped to what exists.</param>
 /// <param name="Status">Shown small in the header, e.g. "Offline" when the link to HA is down.</param>
 /// <param name="Data">Calendar events etc. fetched beforehand, e.g. with <see cref="CalendarCache"/>.</param>
+/// <param name="SettingsButton">A gear in the header that opens the app's settings (the tablet; the preview shows it too).</param>
 public sealed record RenderOptions(int ViewIndex, DateTimeOffset Now, string? Status = null, bool ShowHeader = true, int Page = 0,
-    RenderData? Data = null);
+    RenderData? Data = null, bool SettingsButton = true);
 
 /// <param name="Page">The page actually drawn (after clamping).</param>
 public sealed record RenderResult(IReadOnlyList<HitRegion> Hits, int Page = 0, int PageCount = 1);
@@ -49,13 +50,14 @@ public static class DashboardRenderer
             return End(canvas, ctx);
         }
 
-        var view = dashboard.Views[Math.Clamp(options.ViewIndex, 0, dashboard.Views.Count - 1)];
+        var viewIndex = Math.Clamp(options.ViewIndex, 0, dashboard.Views.Count - 1);
+        var view = dashboard.Views[viewIndex];
         var content = SKRect.Inflate(area, -ctx.Theme.Gap * 2, -ctx.Theme.Gap * 2);
         if (options.ShowHeader) content.Top = HeaderHeight + ctx.Theme.Gap * 2;
 
         if (view.Strategy is not null)
         {
-            if (options.ShowHeader) DrawHeader(ctx, area, view.Title ?? dashboard.Title ?? "Home", options, 0, 1);
+            if (options.ShowHeader) DrawHeader(ctx, area, dashboard, viewIndex, options);
             DrawMessage(ctx, content, "Nothing to show", "This view is generated automatically by HA, so there are no cards to draw.");
             return End(canvas, ctx);
         }
@@ -69,7 +71,7 @@ public static class DashboardRenderer
         }
 
         var page = Math.Clamp(options.Page, 0, arrangement.Pages - 1);
-        if (options.ShowHeader) DrawHeader(ctx, area, view.Title ?? dashboard.Title ?? "Home", options, page, arrangement.Pages);
+        if (options.ShowHeader) DrawHeader(ctx, area, dashboard, viewIndex, options);
         ViewLayout.DrawPage(ctx, arrangement, content, page);
         if (arrangement.Pages > 1) DrawPager(ctx, area, page, arrangement.Pages);
         return End(canvas, ctx, page, arrangement.Pages);
@@ -138,7 +140,12 @@ public static class DashboardRenderer
         return new RenderResult(ctx.Hits, page, pages);
     }
 
-    private static void DrawHeader(RenderContext ctx, SKRect area, string title, RenderOptions options, int page, int pages)
+    /// <summary>
+    /// The header: the views as tabs (the current one filled black; tap another to go there), or just
+    /// the title when there's one view; then any status, the settings gear and the clock on the right.
+    /// Too many tabs to fit become "‹ Title ›", stepping through the views.
+    /// </summary>
+    private static void DrawHeader(RenderContext ctx, SKRect area, Dashboard dashboard, int viewIndex, RenderOptions options)
     {
         var t = ctx.Theme;
         var left = area.Left + t.Gap * 2;
@@ -146,14 +153,83 @@ public static class DashboardRenderer
         var cy = HeaderHeight / 2 + 2;
         var clock = options.Now.ToString("HH:mm");
         ctx.TextMiddle(clock, right, cy, 24, Weight.Bold, align: SKTextAlign.Right);
-        var x = right - ctx.Measure(clock, 24, Weight.Bold) - 16;
+        var x = right - ctx.Measure(clock, 24, Weight.Bold) - 12;
+        if (options.SettingsButton)
+        {
+            ctx.Icon("mdi:cog-outline", x - 14, cy, 26);
+            ctx.AddHit(new SKRect(x - 36, 0, x + 6, HeaderHeight), "", TapAction.Settings);
+            x -= 28 + 14;
+        }
         if (options.Status is { Length: > 0 } status)
         {
             ctx.TextMiddle(status, x, cy, 14, Weight.Medium, t.Soft, SKTextAlign.Right, (right - left) * 0.4f);
             x -= Math.Min(ctx.Measure(status, 14, Weight.Medium), (right - left) * 0.4f) + 16;
         }
-        ctx.TextMiddle(title, left, cy, 24, Weight.Bold, maxWidth: Math.Max(40, x - left - 8));
+        var room = Math.Max(40, x - left - 8);
+        var views = dashboard.Views;
+
+        if (views.Count <= 1)
+            ctx.TextMiddle(TabTitle(dashboard, viewIndex) ?? "Home", left, cy, 24, Weight.Bold, maxWidth: room);
+        else if (TabWidths(ctx, dashboard).Sum() <= room) DrawTabs(ctx, dashboard, viewIndex, left, cy);
+        else DrawViewStepper(ctx, dashboard, viewIndex, left, cy, room);
         ctx.Line(left, HeaderHeight, right, HeaderHeight, t.Ink, 2);
+    }
+
+    private const float TabFont = 19, TabPad = 12, TabIcon = 24;
+
+    /// <summary>A view's tab text: its title, or (with only an icon) null, or its path or number.</summary>
+    private static string? TabTitle(Dashboard dashboard, int i)
+    {
+        var v = dashboard.Views[i];
+        if (v.Title is { Length: > 0 } title) return title;
+        if (v.Icon is not null && Icons.Mdi.Exists(v.Icon)) return null;
+        if (dashboard.Views.Count == 1) return dashboard.Title;
+        return v.Path is { Length: > 0 } path ? StateFormatter.Titleize(path) : $"View {i + 1}";
+    }
+
+    private static List<float> TabWidths(RenderContext ctx, Dashboard dashboard) =>
+        dashboard.Views.Select((_, i) => (TabTitle(dashboard, i) is { } text ? ctx.Measure(text, TabFont, Weight.Bold) : TabIcon) + TabPad * 2 + 4).ToList();
+
+    private static void DrawTab(RenderContext ctx, Dashboard dashboard, int i, SKRect pill, bool current)
+    {
+        var t = ctx.Theme;
+        if (current) ctx.Fill(pill, t.Ink, pill.Height / 2);
+        var fg = current ? t.Paper : t.Ink;
+        if (TabTitle(dashboard, i) is { } text)
+            ctx.TextMiddle(text, pill.MidX, pill.MidY, TabFont, current ? Weight.Bold : Weight.Medium, fg, SKTextAlign.Center, pill.Width - 8);
+        else ctx.Icon(dashboard.Views[i].Icon, pill.MidX, pill.MidY, TabIcon, fg);
+    }
+
+    private static void DrawTabs(RenderContext ctx, Dashboard dashboard, int viewIndex, float left, float cy)
+    {
+        var x = left - TabPad; // the first tab's text lines up with the page margin
+        var widths = TabWidths(ctx, dashboard);
+        for (var i = 0; i < dashboard.Views.Count; i++)
+        {
+            var pill = new SKRect(x, cy - 18, x + widths[i] - 4, cy + 18);
+            if (i == viewIndex && pill.Left < 0) pill.Offset(-pill.Left + 2, 0);
+            DrawTab(ctx, dashboard, i, pill, i == viewIndex);
+            if (i != viewIndex) ctx.AddHit(new SKRect(pill.Left, 0, pill.Right, HeaderHeight), "", TapAction.ShowView, target: i);
+            x += widths[i];
+        }
+    }
+
+    /// <summary>"‹ Energy ›" when the tabs don't fit: the arrows step to the previous and next view.</summary>
+    private static void DrawViewStepper(RenderContext ctx, Dashboard dashboard, int viewIndex, float left, float cy, float room)
+    {
+        var t = ctx.Theme;
+        var count = dashboard.Views.Count;
+        const float Arrow = 36;
+        var pill = new SKRect(left + Arrow, cy - 18, left + room - Arrow, cy + 18);
+        DrawTab(ctx, dashboard, viewIndex, pill, current: true);
+        foreach (var (cx, delta, isLeft) in new[] { (left + Arrow / 2, -1, true), (left + room - Arrow / 2, +1, false) })
+        {
+            var d = isLeft ? 1 : -1;
+            ctx.Line(cx + 5 * d, cy - 9, cx - 5 * d, cy, t.Ink, 3);
+            ctx.Line(cx - 5 * d, cy, cx + 5 * d, cy + 9, t.Ink, 3);
+            ctx.AddHit(new SKRect(cx - Arrow / 2 - 6, 0, cx + Arrow / 2 + 6, HeaderHeight), "", TapAction.ShowView,
+                target: (viewIndex + delta + count) % count);
+        }
     }
 
     /// <summary>

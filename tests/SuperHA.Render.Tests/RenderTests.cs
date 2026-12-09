@@ -73,7 +73,9 @@ public class RenderTests
         var (source, dashboard) = await LoadAsync("classic");
         var (png, result) = DashboardRenderer.RenderPng(DeviceProfile.Nomad, dashboard, new RenderOptions(1, Now), source.States.Get);
         Assert.NotEmpty(png);
-        Assert.Empty(result.Hits);
+        // Nothing on the page to tap; only the header's tabs (to get back to a real view) and gear.
+        Assert.All(result.Hits, h => Assert.Contains(h.Action, new[] { TapAction.ShowView, TapAction.Settings }));
+        Assert.Contains(result.Hits, h => h is { Action: TapAction.ShowView, Target: 0 });
     }
 
     [Fact]

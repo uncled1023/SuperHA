@@ -13,6 +13,10 @@ public enum TapAction
     PageNext,
     /// <summary>Call <see cref="HitRegion.Call"/> (set brightness, temperature, mode...).</summary>
     Service,
+    /// <summary>Show another view (tab) of the dashboard: <see cref="HitRegion.Target"/> is its index. Handled by the host.</summary>
+    ShowView,
+    /// <summary>Open the app's settings (the gear in the header). Handled by the host.</summary>
+    Settings,
 }
 
 /// <summary>A service call a tap makes, e.g. <c>light.turn_on</c> with <c>{"brightness_pct": 60}</c>.</summary>
@@ -20,7 +24,8 @@ public sealed record ServiceCall(string Domain, string Service, string EntityId,
 
 /// <summary>A tappable area, in device pixels, reported back to the tablet for touch handling.</summary>
 /// <param name="Call">For <see cref="TapAction.Service"/>: what to call.</param>
-public sealed record HitRegion(SKRect Rect, string EntityId, TapAction Action, ServiceCall? Call = null);
+/// <param name="Target">For <see cref="TapAction.ShowView"/>: the view's index.</param>
+public sealed record HitRegion(SKRect Rect, string EntityId, TapAction Action, ServiceCall? Call = null, int Target = 0);
 
 /// <summary>
 /// Everything a card needs while drawing. The canvas is pre-scaled, so cards draw in layout units.
@@ -57,7 +62,7 @@ public sealed class RenderContext
     /// <summary>A tap target that calls a service.</summary>
     public void AddServiceHit(SKRect unitsRect, ServiceCall call) => AddHit(unitsRect, call.EntityId, TapAction.Service, call);
 
-    public void AddHit(SKRect unitsRect, string entityId, TapAction action, ServiceCall? call = null)
+    public void AddHit(SKRect unitsRect, string entityId, TapAction action, ServiceCall? call = null, int target = 0)
     {
         if (action == TapAction.None) return;
         // Units → device pixels, then cut to what's visible: cards clipped at the screen edge
@@ -65,7 +70,7 @@ public sealed class RenderContext
         var rect = Canvas.TotalMatrix.MapRect(unitsRect);
         if (!rect.IntersectsWith(Canvas.DeviceClipBounds)) return;
         rect.Intersect(Canvas.DeviceClipBounds);
-        Hits.Add(new HitRegion(rect, entityId, action, call));
+        Hits.Add(new HitRegion(rect, entityId, action, call, target));
     }
 
     // ---- Text ----

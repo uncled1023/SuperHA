@@ -38,6 +38,8 @@ public sealed class View
 {
     public string? Title { get; private init; }
     public string? Path { get; private init; }
+    /// <summary>The view's <c>mdi:</c> icon; HA shows it in the tab instead of the title when set.</summary>
+    public string? Icon { get; private init; }
     public ViewType Type { get; private init; }
     public int MaxColumns { get; private init; }
     public IReadOnlyList<Card> Cards { get; private init; } = [];
@@ -69,6 +71,7 @@ public sealed class View
         {
             Title = v.Str("title"),
             Path = v.Str("path"),
+            Icon = v.Str("icon"),
             Type = type,
             MaxColumns = (int)Math.Clamp(v.Num("max_columns") ?? 4, 1, 10),
             Cards = CardFactory.CreateAll(v.Arr("cards")),

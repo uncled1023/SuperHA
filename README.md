@@ -112,7 +112,7 @@ It answers **Success**. The same command installs updates later, and your settin
 **5. Connect it to Home Assistant**
 
 1. In HA, open your profile → **Security** → **Long-lived access tokens**, create one (e.g. "Supernote") and copy it.
-2. On the tablet, open **SuperHA** and **long-press** anywhere for Settings. Enter your HA URL, e.g. `http://<your-HA-IP>:8123`. An IP address is safest, because the tablet may not resolve `.local` names.
+2. On the tablet, open **SuperHA** and tap the **gear** at the top right (or long-press anywhere) for Settings. Enter your HA URL, e.g. `http://<your-HA-IP>:8123`. An IP address is safest, because the tablet may not resolve `.local` names.
 3. Tokens are long, so rather than typing it on e-ink, tap the token field and send it from the computer while the tablet is still plugged in:
    ```bash
    adb shell input text "PASTE_TOKEN_HERE"
@@ -150,7 +150,7 @@ To try unreleased add-on changes, run the preview locally against your HA instea
 - [x] Everyday cards: clock, light, humidifier, media control, plant, alarm panel, statistic(s), to-do list, logbook, area, entity filter
 - [ ] Picking another day or week for the energy cards; a code keypad for the alarm panel
 - [x] Pages for views taller than the screen
-- [ ] Swipe between views (tabs) as well as pages
+- [x] Switch views (tabs) from the header
 - [x] Thermostat and light controls (set temperature or brightness by tapping)
 - [ ] More custom cards (Mushroom templates, mini-graph-card)
 - [ ] Proper release signing; versioned add-on images

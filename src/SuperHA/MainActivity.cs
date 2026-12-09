@@ -30,6 +30,7 @@ public class MainActivity : Activity
         _board = new BoardView(this);
         _board.LongPressed += (_, _) => StartActivity(new Intent(this, typeof(SettingsActivity)));
         _controller = new DashboardController(this, _board);
+        _controller.SettingsRequested += () => StartActivity(new Intent(this, typeof(SettingsActivity)));
         SetContentView(_board);
     }
 

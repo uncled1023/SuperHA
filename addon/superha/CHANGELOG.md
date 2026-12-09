@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0
+
+- **View tabs.** A dashboard with more than one view shows them as tabs in the header, the current one filled black: tap another to go there. The tablet remembers it (the screensaver shows the same view), and on HA's own dashboard page the e-ink preview moves HA to that view. When the tabs don't fit, the header shows "‹ View ›" to step through them.
+- **Settings gear** next to the clock on the tablet. Long-press still works too; in the screensaver the gear leaves it for Settings.
+
 ## 0.8.1
 
 - **Energy distribution** matches HA's: a low-carbon node above the grid (with CO2 Signal), and gas and water beside the home when they're tracked.

@@ -21,10 +21,14 @@ internal sealed class DashboardController : IDisposable
     private readonly ChangeThrottle _redraw;
     private HaConnection? _source;
     private Dashboard? _dashboard;
+    private JsonElement _config;
     private HashSet<string> _visibleEntities = [];
     private DataCache? _cache;
     private RenderData _data = RenderData.Empty;
     private CancellationTokenSource? _life;
+
+    /// <summary>The gear in the header was tapped; the host opens Settings its own way (activity or screensaver).</summary>
+    public event Action? SettingsRequested;
 
     public DashboardController(Context context, BoardView board)
     {
@@ -78,6 +82,7 @@ internal sealed class DashboardController : IDisposable
         try
         {
             var config = await source.GetDashboardConfigAsync(path.Length == 0 ? null : path);
+            _config = config;
             _dashboard = Dashboard.Parse(config);
             _visibleEntities = VisibleEntities(config, _settings.ViewIndex);
             await RefreshAndRedrawAsync();
@@ -134,8 +139,22 @@ internal sealed class DashboardController : IDisposable
         }
     }
 
+    /// <summary>A tab in the header: show that view from now on (also in the screensaver), on its first page.</summary>
+    private void ShowView(int index)
+    {
+        if (_dashboard is not { Views.Count: > 0 } dashboard) return;
+        _settings.ViewIndex = Math.Clamp(index, 0, dashboard.Views.Count - 1);
+        _visibleEntities = VisibleEntities(_config, _settings.ViewIndex);
+        _ = RefreshAndRedrawAsync();
+    }
+
     private async void OnTapped(object? sender, HitRegion hit)
     {
+        switch (hit.Action)
+        {
+            case TapAction.ShowView: ShowView(hit.Target); return;
+            case TapAction.Settings: SettingsRequested?.Invoke(); return;
+        }
         if (_source is not { } source) return;
         try
         {
