@@ -7,7 +7,7 @@ namespace SuperHA.Render.Cards;
 /// Graph drawing shared by the graph cards. Series are told apart by line style (solid, dashed,
 /// dotted, dash-dot) instead of colour, and on/off history becomes a filled timeline bar.
 /// </summary>
-internal static class Chart
+public static class Chart
 {
     public sealed record Series(string Label, IReadOnlyList<(DateTimeOffset Time, double Value)> Points, int Style);
 
@@ -31,8 +31,9 @@ internal static class Chart
     }
 
     /// <summary>Draws series into <paramref name="plot"/>. With labels, min/max values go in a left gutter and times underneath.</summary>
+    /// <param name="bounds">Fixed or soft axis limits (mini-graph's <c>lower_bound</c> / <c>upper_bound</c>).</param>
     public static void DrawLines(RenderContext ctx, SKRect plot, IReadOnlyList<Series> series, DateTimeOffset start, DateTimeOffset end,
-        bool labels, string? unit = null)
+        bool labels, string? unit = null, Bounds? bounds = null)
     {
         var t = ctx.Theme;
         var values = series.SelectMany(s => s.Points.Select(p => p.Value)).ToList();
@@ -48,6 +49,13 @@ internal static class Chart
         var pad = (max - min) * 0.08;
         min -= pad;
         max += pad;
+        if (bounds is { } b)
+        {
+            if (b.Lower is { } lower) min = b.LowerSoft ? Math.Min(min, lower) : lower;
+            if (b.Upper is { } upper) max = b.UpperSoft ? Math.Max(max, upper) : upper;
+            if (max - min < 1e-6) max = min + 1;
+            pad = 0;
+        }
 
         if (labels)
         {
@@ -84,6 +92,29 @@ internal static class Chart
             ctx.Canvas.DrawPath(path, paint);
         }
         ctx.Canvas.Restore();
+    }
+
+    /// <summary>
+    /// Axis limits as mini-graph-card writes them: a number is fixed, <c>~number</c> is soft (the axis
+    /// reaches at least that far, further if the data does).
+    /// </summary>
+    public sealed record Bounds(double? Lower, bool LowerSoft, double? Upper, bool UpperSoft)
+    {
+        public static Bounds? From(System.Text.Json.JsonElement config)
+        {
+            var (lower, lowerSoft) = Read(config, "lower_bound");
+            var (upper, upperSoft) = Read(config, "upper_bound");
+            return lower is null && upper is null ? null : new Bounds(lower, lowerSoft, upper, upperSoft);
+        }
+
+        private static (double?, bool) Read(System.Text.Json.JsonElement config, string name)
+        {
+            if (config.Num(name) is { } fixedValue) return (fixedValue, false);
+            if (config.Str(name) is { Length: > 1 } text && text[0] == '~'
+                && double.TryParse(text[1..], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var soft))
+                return (soft, true);
+            return (null, false);
+        }
     }
 
     /// <summary>A short sample of a series' line style, for legends.</summary>

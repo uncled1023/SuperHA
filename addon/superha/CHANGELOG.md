@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2
+
+- **Graphs stay current.** History is fetched every 5 minutes, but each state change is now added as it happens, so short windows (like a mini-graph with `hours_to_show: 0.1`) cover the whole window instead of going flat after the last fetch.
+- mini-graph-card's `lower_bound` and `upper_bound` (fixed, or `~` for soft) set the graph's axis.
+
 ## 0.5.1
 
 - **Tall vertical stacks page cleanly.** A `vertical-stack` taller than the screen is broken between its cards instead of being cut, in masonry and sections views; a stack that fits stays together. Stacks' `title` is now shown, and stays with the first card below it.

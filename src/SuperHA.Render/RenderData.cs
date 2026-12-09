@@ -63,8 +63,21 @@ public sealed record CameraStill(SKImage? Image, DateTimeOffset Taken);
 /// (calendars 10 min, history 5 min, forecasts 30 min) and <see cref="Invalidate"/> drops an
 /// entity's data early, e.g. when a calendar starts an event or a weather entity updates.
 /// </summary>
-public sealed class DataCache(IDashboardSource source)
+public sealed class DataCache
 {
+    private readonly IDashboardSource source;
+    private readonly object _historyGate = new();
+
+    public DataCache(IDashboardSource source)
+    {
+        this.source = source;
+        // Fetched history goes stale the moment it arrives: keep it current with every state change,
+        // so a short window (mini-graph hours_to_show: 0.1) is complete between fetches.
+        source.States.Changed += id =>
+        {
+            if (source.States.Get(id) is { } state) AppendLive(state);
+        };
+    }
     private static readonly TimeSpan CalendarAge = TimeSpan.FromMinutes(10), HistoryAge = TimeSpan.FromMinutes(5),
         ForecastAge = TimeSpan.FromMinutes(30), CameraAge = TimeSpan.FromMinutes(5);
 
@@ -137,8 +150,28 @@ public sealed class DataCache(IDashboardSource source)
         await Guard(async () =>
         {
             var history = await source.GetHistoryAsync(stale, now.AddHours(-hours), now, ct).ConfigureAwait(false);
-            foreach (var id in stale) _history[id] = (now, hours, history.TryGetValue(id, out var p) ? p : []);
+            lock (_historyGate)
+                foreach (var id in stale) _history[id] = (now, hours, history.TryGetValue(id, out var p) ? p : []);
         }).ConfigureAwait(false);
+    }
+
+    /// <summary>Adds a live state to an entity's cached history (if it has one), dropping points older than its window.</summary>
+    internal void AppendLive(EntityState state)
+    {
+        lock (_historyGate)
+        {
+            if (!_history.TryGetValue(state.EntityId, out var cached)) return;
+            var time = state.LastUpdated == default ? DateTimeOffset.Now : state.LastUpdated;
+            if (cached.Points.Count > 0 && cached.Points[^1].Time >= time) return; // already have it
+            var cutoff = time.AddHours(-cached.Hours);
+            var points = new List<HistoryPoint>(cached.Points.Count + 1);
+            // Keep the last point before the window: it's where the line enters it.
+            var firstInWindow = cached.Points.ToList().FindIndex(p => p.Time >= cutoff);
+            var from = firstInWindow <= 0 ? 0 : firstInWindow - 1;
+            for (var i = from; i < cached.Points.Count; i++) points.Add(cached.Points[i]);
+            points.Add(new HistoryPoint(time, state.State));
+            _history[state.EntityId] = cached with { Points = points };
+        }
     }
 
     private async Task LoadForecastsAsync(List<ForecastNeed> needs, DateTimeOffset now, CancellationToken ct)

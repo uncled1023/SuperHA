@@ -303,6 +303,34 @@ public class RenderTests
     }
 
     [Fact]
+    public async Task CachedHistory_FollowsLiveStateChanges_BetweenFetches()
+    {
+        var (source, _) = await LoadAsync(null);
+        var view = Dashboard.Parse(Json("""{"views":[{"cards":[{"type":"custom:mini-graph-card","entities":["sensor.house_power"],"hours_to_show":0.1}]}]}""")).Views[0];
+        var cache = new DataCache(source);
+        var first = (await cache.PrepareAsync(view, Now)).History("sensor.house_power")!;
+
+        // A new reading a minute later, well inside the 5-minute fetch interval.
+        var reading = source.States.Get("sensor.house_power")! with { State = "2500", LastUpdated = Now.AddMinutes(1) };
+        source.States.Set(reading);
+        var second = (await cache.PrepareAsync(view, Now.AddMinutes(1))).History("sensor.house_power")!;
+
+        Assert.Equal("2500", second[^1].State);
+        Assert.Equal(Now.AddMinutes(1), second[^1].Time);
+        // Old points fall out of the 6-minute window (bar the one the line enters from).
+        Assert.True(second.Count(p => p.Time < Now.AddMinutes(1).AddHours(-0.1)) <= 1);
+    }
+
+    [Theory]
+    [InlineData("""{"lower_bound":0}""", 0.0, false, null, false)]
+    [InlineData("""{"lower_bound":"~10","upper_bound":100}""", 10.0, true, 100.0, false)]
+    public void MiniGraphBounds_AreReadAsHaWritesThem(string json, double? lower, bool lowerSoft, double? upper, bool upperSoft) =>
+        Assert.Equal(new Chart.Bounds(lower, lowerSoft, upper, upperSoft), Chart.Bounds.From(Json(json)));
+
+    [Fact]
+    public void NoBounds_MeansAutoRange() => Assert.Null(Chart.Bounds.From(Json("{}")));
+
+    [Fact]
     public void EinkSnap_LeavesSixteenLevels()
     {
         using var bitmap = new SKBitmap(256, 1, SKColorType.Gray8, SKAlphaType.Opaque);

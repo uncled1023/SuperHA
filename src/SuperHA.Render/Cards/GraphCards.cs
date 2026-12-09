@@ -155,7 +155,7 @@ public sealed class MiniGraphCard(JsonElement config) : Card(config)
             var series = _entities.Select((e, i) =>
                 new Chart.Series(e.DisplayName(ctx.State(e.EntityId)), Chart.Numeric(ctx.Data.History(e.EntityId!), ctx.State(e.EntityId), start, end), i))
                 .ToList();
-            Chart.DrawLines(ctx, plot, series, start, end, labels: false);
+            Chart.DrawLines(ctx, plot, series, start, end, labels: false, bounds: Chart.Bounds.From(Config));
         }
         if (main is not null) ctx.AddHit(rect, main.EntityId, ResolveTap(Config, main));
     }
