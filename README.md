@@ -1,5 +1,7 @@
 # SuperHA
 
+[![Sponsor](https://img.shields.io/github/sponsors/uncled1023?label=Sponsor&logo=GitHub)](https://github.com/sponsors/uncled1023)
+
 A **Home Assistant dashboard for the Supernote** Nomad (and Manta). When the tablet isn't being used to write, it becomes an e-ink wall panel for your home, drawn in crisp black and white from a dashboard you design in Home Assistant itself. A companion **Home Assistant add-on** shows you exactly what the tablet will display, live, while you edit.
 
 <p align="center"><img src="docs/images/split-view.png" width="80%" alt="A Home Assistant dashboard with its e-ink version beside it, in side-by-side mode"></p>
@@ -163,6 +165,10 @@ To try unreleased add-on changes, run the preview locally against your HA instea
 - [x] Thermostat and light controls (set temperature or brightness by tapping)
 - [ ] More custom cards (Mushroom templates, mini-graph-card)
 - [ ] Proper release signing; versioned add-on images
+
+## Support
+
+SuperHA is free and built in spare time. If it's useful to you, you can [sponsor its development on GitHub](https://github.com/sponsors/uncled1023). Bug reports and ideas in the issues are just as welcome.
 
 ## Licence
 
